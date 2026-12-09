@@ -31,7 +31,7 @@ final class MissionBayXrmPluginTest extends TestCase {
 		$this->assertSame('missionbayxrmplugin', MissionBayXrmPlugin::getName());
 	}
 
-	public function testInitRegistersOnlyCurrentPlugin(): void {
+	public function testInitRegistersPluginAndLazyNativeComponents(): void {
 		$container = $this->createMock(IContainer::class);
 
 		$calls = [];
@@ -49,11 +49,20 @@ final class MissionBayXrmPluginTest extends TestCase {
 		$plugin = new MissionBayXrmPlugin($container);
 		$plugin->init();
 
-		$this->assertCount(1, $calls);
+		$this->assertCount(4, $calls);
 
 		$this->assertSame(MissionBayXrmPlugin::getName(), $calls[0]['name']);
 		$this->assertSame(IContainer::SHARED, $calls[0]['flags']);
 		$this->assertSame($plugin, $calls[0]['def']);
+		$this->assertSame([
+			\Base3\MissionBayXrm\Provider\XrmEntryContentProvider::class,
+			\Base3\MissionBayXrm\EmbeddingFilter\XrmEntryTypeEmbeddingFilterCriterion::class,
+			\Base3\MissionBayXrm\Retrieval\XrmRetrievalCollectionDefinition::class
+		], array_column(array_slice($calls, 1), 'name'));
+		foreach (array_slice($calls, 1) as $call) {
+			$this->assertSame(IContainer::SHARED | IContainer::NOOVERWRITE, $call['flags']);
+			$this->assertInstanceOf(\Closure::class, $call['def']);
+		}
 	}
 
 	public function testCheckDependenciesReturnsOkWhenMissionBayPluginInstalled(): void {

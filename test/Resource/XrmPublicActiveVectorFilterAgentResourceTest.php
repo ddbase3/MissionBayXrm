@@ -40,15 +40,15 @@ class XrmPublicActiveVectorFilterAgentResourceTest extends TestCase {
 		);
 	}
 
-	public function testGetFilterSpecReturnsMustPublicAndArchiveConstraints(): void {
+	public function testGetRetrievalFilterReturnsMustPublicAndArchiveConstraints(): void {
 		$r = new XrmPublicActiveVectorFilterAgentResource('x2');
 
-		$spec = $r->getFilterSpec();
+		$spec = $r->getRetrievalFilter();
 
 		$this->assertSame([
 			'must' => [
-				'public' => 1,
-				'archive' => 0
+				['field' => 'public', 'operator' => 'eq', 'value' => 1],
+				['field' => 'archive', 'operator' => 'eq', 'value' => 0]
 			]
 		], $spec);
 	}

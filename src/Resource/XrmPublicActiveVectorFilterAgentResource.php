@@ -16,20 +16,21 @@
 
 namespace Base3\MissionBayXrm\Resource;
 
-use Base3\MissionBay\Api\IAgentVectorFilter;
+use Base3\AssistantFoundation\Api\IRetrievalFilterProvider;
 use Base3\MissionBay\Resource\AbstractAgentResource;
 
 /**
  * XrmPublicActiveVectorFilterAgentResource
  *
- * Enforces XRM default visibility rules for retrieval:
+ * Optional public/active content selection, not native read authorization:
  * - public = 1
  * - archive = 0
  *
  * This filter is intended to be docked into RetrievalAgentTool
- * and merged with other filter sources upstream.
+ * and merged with other filter sources upstream. Collection-owned native
+ * authorization always applies independently.
  */
-final class XrmPublicActiveVectorFilterAgentResource extends AbstractAgentResource implements IAgentVectorFilter {
+final class XrmPublicActiveVectorFilterAgentResource extends AbstractAgentResource implements IRetrievalFilterProvider {
 
 	public static function getName(): string {
 		return 'xrmpublicactivevectorfilteragentresource';
@@ -39,11 +40,11 @@ final class XrmPublicActiveVectorFilterAgentResource extends AbstractAgentResour
 		return 'Restricts vector retrieval to public, non-archived XRM entries.';
 	}
 
-	public function getFilterSpec(): ?array {
+	public function getRetrievalFilter(): ?array {
 		return [
 			'must' => [
-				'public' => 1,
-				'archive' => 0
+				['field' => 'public', 'operator' => 'eq', 'value' => 1],
+				['field' => 'archive', 'operator' => 'eq', 'value' => 0]
 			]
 		];
 	}

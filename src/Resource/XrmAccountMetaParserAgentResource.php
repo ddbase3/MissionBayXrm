@@ -64,7 +64,7 @@ final class XrmAccountMetaParserAgentResource extends AbstractAgentResource impl
 			$accountMeta['accounttype'] = $accountType;
 		}
 
-		$payload = $this->stripSensitivePayloadFields($payload);
+		$payload = self::stripSensitivePayloadFields($payload);
 
 		if (!empty($accountMeta)) {
 			$existing = $meta['account'] ?? null;
@@ -147,7 +147,7 @@ final class XrmAccountMetaParserAgentResource extends AbstractAgentResource impl
 	 * @param array<string,mixed> $payload
 	 * @return array<string,mixed>
 	 */
-	private function stripSensitivePayloadFields(array $payload): array {
+	public static function stripSensitivePayloadFields(array $payload): array {
 		unset($payload['description']);
 
 		for ($i = 0; $i <= 4; $i++) {

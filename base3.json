@@ -3,8 +3,8 @@
 	"name": "MissionBayXrm",
 	"namespace": "Base3\\MissionBayXrm",
 	"version": "5.0.0",
-        "description": "Embedding pipeline that synchronizes XRM sysentry content into a Qdrant vector database",
-        "license": "GPL-3.0-or-later",
+	"description": "Embedding pipeline that synchronizes XRM sysentry content into a Qdrant vector database",
+	"license": "GPL-3.0-or-later",
 	"maintainers": [
 		{
 			"name": "Daniel Dahme",
@@ -16,6 +16,8 @@
 	"dependencies": {
 		"CoreFoundation": ">=5.0.0",
 		"AssistantFoundation": ">=5.0.0",
-		"MissionBay": ">=5.0.0"
+		"MissionBay": ">=5.0.0",
+		"ResourceFoundation": ">=5.0.0",
+		"Memora": ">=5.1.1"
 	}
 }

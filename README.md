@@ -1,587 +1,71 @@
-# MissionBay XRM Embedding Pipeline
+# MissionBayXrm
 
-> **License:** GNU GPL v3 (see **License** section)
+XRM-specific resources for the BASE3 MissionBay embedding and retrieval architecture.
 
-This repository/plugin contains a complete, production-oriented embedding pipeline that synchronizes **XRM sysentry content** into a **Qdrant** vector database.
+## Current integration status
 
-The pipeline is designed for **incremental updates**, **deduplication**, **replacement semantics**, and **delete propagation**.
+MissionBay owns the shared `base3_embedding_seen` and `base3_embedding_job` tables, the generic inventory and indexing jobs, orchestration settings, collections and administration. The former standalone XRM enqueue job, JSON-flow worker and queue extractor have been retired. They used a different queue schema and must not be enabled alongside the shared implementation.
 
----
+`XrmEntryContentProvider` uses Memora's server-internal inventory reader, the existing native direct-grant reader, and entity tag and relation services. All local content entries, including private and archived entries, are eligible. Memora excludes native reference placeholders (`type_id = 1`) before pagination and exact content lookup; their native numeric IDs remain available in allocation metadata. The ID-ordered cursor reads up to 1,000 native entries per inventory invocation (previously 200). A pending refresh batch uses part of this existing budget. Current upserts can be processed immediately after their inventory page has reconciled them; the complete inventory no longer blocks all embedding work. The enqueue job reports `scanned` separately from `changed`. The stable source locator is the native UUID, distinct from the shared queue content UUID. The shared queue claims up to five entries per indexing invocation. There is no XRM-specific queue, worker or schema migration.
 
-## Overview
+`XrmEmbeddingSourceDefinition` declares the existing type-specific parsers and XRM chunker through the common indexing flow. `XrmRetrievalCollectionDefinition` adds entry identity, native type, archive state, tags, native allocation IDs, and the native direct grants to the generic payload. The `users` and `groups` integer arrays contain sorted, unique positive native reader IDs, without write-permission modes. Native visitor, moderator and owner grants permit reading ordinary entries; public user 1 is a reader only for visitor/moderator grants. The `public` integer flag is 1 exactly when user 1 is in `users`. The native group 1 remains an ordinary group ID whose membership is resolved by Memora. Empty arrays grant no direct access. These fields are not projected into the agent context or exposed as agent-controlled filters. This is an index projection, not a second ACL authority; current native access is enforced on retrieval as described below. Reader and tag changes affect the existing inventory fingerprint. `tags` is the current, deduplicated, sorted native tag-name array, carried through every chunk. `tags` has a keyword payload index and supports `eq` (one exact tag) and `in` (any listed tag) in the existing retrieval filter syntax.
 
-The pipeline has three main parts:
+Select **XRM collection** when creating a new collection. **Entry types (XRM)** dynamically lists Memora type aliases. **Include tags (XRM)** and **Exclude tags (XRM)** use Memora's native tag catalogue and the current entry's assigned tags. Include admits entries having any selected tag (an empty selection includes none). Exclude rejects entries having any selected tag (an empty selection excludes none). Configured criteria are combined with AND. No configured criteria means all local content entries; a configured type criterion with an empty selection includes none. No implicit active/public restriction is applied. Configure a new orchestrator disabled and keep the generic indexing jobs disabled until controlled acceptance. Do not attach this collection to a retrieval preset before mandatory native authorization and revocation handling have been verified. Existing credential redaction for account entries is retained; file records retain their native stored text and metadata, excluding internal temporary names and preview storage fields. The provider does not load separate physical file bytes. Memora allows local content entries without a typed data row, even for types with a configured data table. Its successful load omits the `data` field in this case. Such entries retain their real native name, type, tags, allocation IDs and ACL metadata in the existing indexing flow, with an empty business payload. No business values or source rows are created. Malformed present data and native query failures remain errors. Later addition or removal of a typed data row is reconciled through the normal fingerprint and event/scan path. Native query failures abort or retry the inventory operation; no user ACL, job priority or source mutation is introduced by the inventory reader.
 
-1. **Worker Job A (Enqueue)**
+## Installation and existing installations
 
-   * Scans XRM sysentries incrementally
-   * Enqueues **upsert** and **delete** jobs into a DB-backed queue
-   * Persists runtime state (cursors, last-run timestamps) in the BASE3 **IStateStore**
+Stop the worker and back up the database and deployment configuration before replacing the old queue implementation. Install the matching MissionBay release and remove the retired files. Run the regular BASE3 database migration runner with a regenerated ClassMap. The shared schema is created and validated by `EmbeddingQueueMigrationProvider` in MissionBay. No XRM job creates or alters tables at runtime.
 
-2. **Embedding Flow (Coordinator Node)**
+The reader payload replaces `user_grants` and `group_grants`; the old fields are neither emitted nor indexed by the new definition. For a new installation, create the collection using the updated XRM definition. For an already populated test collection, stop its worker and keep retrieval disabled while the existing complete inventory reconciles all content fingerprints with the new payload. The existing Qdrant service creates the declared payload indexes on upsert when `create_payload_indexes` is enabled; obsolete backend indexes are not automatically removed. For a clean index schema, use a new, empty test collection. Do not reset shared SQL tables or delete unrelated collections. Verify all old points have been replaced before enabling retrieval.
 
-   * Claims queue jobs (Extractor)
-   * Loads and normalizes content (Extractor + Parsers)
-   * Produces semantic chunks (Chunker)
-   * Generates embeddings (Embedder / Embedding cache)
-   * Writes points into Qdrant (Vector store)
-   * Reports success/failure back to the Extractor (ack/fail)
+A legacy standalone XRM queue is incompatible with the shared schema. The migration rejects it without writing to either table. If the operator explicitly approves rebuilding derived embedding data from the native XRM entries, back up and drop **only** `base3_embedding_job` and `base3_embedding_seen` in the standalone XRM database before applying the new migration. Never do this to shared or ILIAS inventory tables. Do not drop the source entries, provider settings, presets, embedding cache or unrelated tables. The old vector collections are not modified or deleted by this change. Do not use them as the destination for a clean rebuild.
 
-3. **Worker Job D (Cleanup, optional / planned)**
+After installing the source definition, keep indexing disabled until the controlled initial import is authorized. Existing Memora entries and unrelated application operations are not changed.
 
-   * Daily retention cleanup (superseded jobs, old errors, stale locks, deleted/archived content)
-   * Uses IStateStore to track last cleanup run
+## Resource catalogue
 
----
+The XRM domain metadata parsers retain their existing priority and supported type-specific normalization. The `XrmPublicActiveVectorFilterAgentResource` uses the current `IRetrievalFilterProvider` contract with `public = 1` and `archive = 0`. Its existing resource ID and optional public/active selection are retained. It is not required for read authorization and is not automatically enabled. Without it, readable private and archived entries remain eligible.
 
-## Architecture
+## License
 
-### Data Model
+GNU GPL v3 or later. See `LICENSE`.
 
-The pipeline uses two database tables:
+## Memora events and targeted refresh
 
-* `base3_embedding_job`
+`XrmEmbeddingEventRegistrationHookListener` subscribes to `MemoraEntryChangedEvent` once, after `bootstrap.migrated`. It forwards only native entry IDs to the shared scheduler. Native create/update/delete, assigned tags, direct user/group grants and relation changes use Memora's existing mutation owner. `XrmEntryContentProvider` implements `IEmbeddingContentLookup` through the existing `IMemoraInventoryReader::getInventoryEntry()` and shares unit construction with the complete scan. The shared queue rechecks the current selection and fingerprint. Removing the last included tag schedules a delete; tag/ACL changes in an included entry schedule updated payloads. The source inventory page size is 1,000 candidates and the vector batch size remains five. The generic migration `20261208004` adds refresh requests to the shared queue; there is no XRM-specific migration or worker. `XrmAiIndexingJob` and `xrmglobal` are not part of this integration and are unchanged.
 
-  * Queue table for work units
-  * Contains `job_type` = `upsert` or `delete`
-  * Contains `state` = `pending | running | done | error | superseded`
+A refresh is asynchronous. Native read failures retain the pending request, and the periodic scan reconciles missed notifications or writes outside the Memora lifecycle. The collection-owned native retrieval check below denies stale hits after rights withdrawal even before queue completion. Keep the new orchestrator disabled until controlled initial indexing is authorized, and keep retrieval unavailable to end users until live acceptance.
 
-* `base3_embedding_seen`
+Local integration test from the XRM root: `php plugin/MissionBayXrm/test/Integration/EmbeddingRefreshSmoke.php`. It exercises the actual Memora lifecycle, event manager, listener, scheduler, XRM provider, tag criteria and inventory runner using native-query and queue-database doubles. It does not replace live MySQL/MariaDB and Qdrant tests.
 
-  * Tracks what the pipeline last observed for a sysentry UUID
-  * Stores last seen version, timestamps, and delete markers
+## Mandatory native retrieval access
 
-Runtime scheduling and cursors are stored via:
+The XRM collection definition implements MissionBay's `IRetrievalCollectionReadAccess`. On every retrieval read, the prefilter uses `IMemoraRoleResolver::getCurrentUserIds()` and `getCurrentGroupIds()` from the existing trusted host identity, including Memora's public user and default group semantics. The structured condition is `users IN current native user IDs OR groups IN current native group IDs`, ANDed with all other query restrictions. Memora's existing native `base3 entry/admin` permission can omit that prefilter, as in Memora's own query extensions; it never omits the subsequent native decision. No additional permission, configuration profile or agent dock is needed.
 
-* `Base3\CoreFoundation\State\Api\IStateStore`
+All candidate chunks must pass `IAuthorizationService::decideMany()` for native `xrm entry/view` before being returned. The existing Memora authorization service resolves the numeric entry identity and native access. Invalid or missing entry IDs, invalid UUID syntax, mismatched collection keys, deleted entries, native denial and indeterminate decisions are omitted. Duplicate chunks share one native decision per batch. No authorization decision is retained between calls. Search, browse, context (including direct known point IDs and neighboring chunks) and technical point inspection all use the same Qdrant read path. The protected Points administration also retains its existing feature authorization. Source lookup failure denies candidates; failed identity resolution must not issue an unrestricted search. Indexing and deletion remain independent from the current interactive user. Reader ACL metadata is not sent to the agent context; the optional authorized technical inspector retains its raw payload view.
 
-  * Backed by `base3_statestore` (JSON values, optional TTL)
+The native decision checks current read authorization, not the current content or tag version. Rights grants may be invisible until vector refresh, and tags reflect the indexed snapshot until reconciliation. A result page may be short after denial, while the existing browse cursor still allows continuation. Already delivered content cannot be recalled by a later read denial. Use the XRM schema and the current reader payload, not a generic schema or a legacy external collection.
 
----
+Local retrieval integration test from the XRM root: `php plugin/MissionBayXrm/test/Integration/RetrievalReadAccessSmoke.php`. It uses the actual collection resolver, Qdrant read path, retrieval tool, Memora role resolver and native authorization adapter with HTTP, identity and native-query test doubles. Live MySQL/MariaDB and Qdrant verification, including rights revocation, remains part of controlled acceptance.
 
-## Quickstart
+## Stable collection schema for flexible Memora types
 
-### 1) Configure Qdrant
+The XRM collection schema declares only the generic retrieval fields and stable native entry metadata: `entry_uuid`, `entry_id`, `type_alias`, `public`, `archive`, `name`, `tags`, `allocs`, `users`, and `groups`. Reader IDs and tags keep their existing exact filter indexes. The definition no longer declares or copies the hard-coded business-domain fields such as `task.done`, `contact.firstname`, or `project.projid`, nor the old standalone `mime` projection. Business content is processed by the existing structured parser and XRM chunker into searchable text. Adding an entry type or a field in Memora does not require a new collection definition or payload index. Existing type-specific parser resources are retained; they are not a mandatory schema catalogue. Exact structured retrieval filtering on arbitrary business fields is not part of this change; use the native XRM query path for structured business queries. Existing native read checks, redaction, tags and event/inventory reconciliation remain in force.
 
-You need:
+Existing physical indexes are not dropped automatically. The Collections row details show expected and actual schemas separately, including any previously created extra indexes. A confirmed empty test collection can be explicitly deleted and recreated through the existing collection administration if the operator wants to remove those indexes. Do not delete a populated collection merely to update its schema; old payloads and index entries require an explicitly planned reconciliation of the derived data. New upserts no longer write the removed business-domain payload fields.
 
-* Qdrant endpoint
-* Qdrant API key
+## Native filter catalogues
 
-In BASE3 config (example):
+The XRM filter criteria project only selectable nonempty type aliases and tag names from the existing Memora catalogues. Null, empty and whitespace-only names are not choices; named options are trimmed, deduplicated and sorted, consistent with the existing configuration and entry matching. Missing catalogue columns, unexpected value types and native query failures remain errors. This is only a projection for the existing configuration display; it never changes native catalogue records, stored filter settings or inventory eligibility. An actual local content entry without a valid type still fails the inventory read and reports its native ID rather than being silently skipped. The native reserved reference type is not a local content entry. A previously indexed entry moved away from the local XRM is withdrawn by the existing inventory reconciliation.
 
-* section: `qdrant`
+Local regression from the XRM root: `php plugin/MissionBayXrm/test/Integration/EmbeddingCatalogueBootstrapSmoke.php`. Exercises the actual JSON bootstrap, plugin registrations, ClassMap and native structure/tag services with catalogue and queue database fixtures, including empty names, malformed columns, source failure, unchanged authorization and recovery. It does not test the deployed database.
 
-  * key: `endpoint`
-  * key: `apikey`
+### Native type selection before inventory pagination
 
-### 2) Configure OpenAI Embeddings
+`XrmEntryContentProvider` uses `IEmbeddingSelectionAwareContentProvider` to intersect configured type criteria and pass the resulting aliases to the existing Memora inventory reader. Values within a criterion are ORed; separate criteria are ANDed. Type restrictions are applied by Memora before the 1,000-candidate page limit. Without a type criterion, all local content types remain eligible. Empty type selection admits none. The existing current-entry matching (including tag criteria), native ACL snapshot, fingerprint and deletion reconciliation remain authoritative. A continuing ID cursor from the previous unfiltered scan remains valid because both scans use the same ascending native ID order and content identity. The indexing batch remains five. The queue counter reports generated jobs, not total native matching entries; `scanned` counts enumerated candidates for the current page. Live database throughput is not established by the local integration test.
 
-You need:
+### Native allocations in retrieval
 
-* OpenAI API key
+The provider uses `IEntityRelationService::getRelationIds()` directly. Each point contains `allocs`, a sorted unique list of positive native peer entry IDs, including connections to reference placeholders and entries outside the configured embedding selection. This replaces the previous UUID-only `ref_uuids` projection, which unnecessarily loaded and validated every connected entry. The own entry UUID remains the stable source locator; malformed content identity still fails with its numeric ID and hex length. Peer content is not fetched or added to embedding text. The local graph is traversable using the integer indexes `entry_id` and `allocs` with `eq` or `in`; IDs are scoped to the XRM represented by the collection. Every retrieved target still requires the existing native `entry/view` decision. Related entries not indexed in the collection cannot be returned by vector retrieval.
 
-In BASE3 config (example):
-
-* section: `openai`
-
-  * key: `apikey`
-
-### 3) Run Worker A (Enqueue)
-
-Worker A scans XRM and inserts queue jobs.
-
-* Minimum interval: **15 minutes** (900 seconds)
-* Cursor: `last_changed` timestamp
-
-### 4) Run Embedding Worker (Flow)
-
-The embedding worker executes the JSON-defined flow.
-
----
-
-## Flow Example (Embedding)
-
-The following is a **legacy flow example** from the previous embedding node contract. It is **not** directly usable with the current MissionBay version: review the node (`AiIndexingNode` replaces `AiEmbeddingNode`) and configure a current `IRetrievalIndex` implementation/collection definition before running it.
-
-```json
-{
-	"nodes": [
-		{
-			"id": "embedding",
-			"type": "aiembeddingnode",
-			"docks": {
-				"extractor": ["extractor"],
-				"parser": [
-					"accountparser",
-					"addressparser",
-					"contactparser",
-					"dateparser",
-					"fileparser",
-					"productparser",
-					"projectparser",
-					"resourceparser",
-					"tagparser",
-					"taskparser",
-					"textparser",
-					"parser"
-				],
-				"chunker": ["chunker"],
-				"embedder": ["embeddingcache"],
-				"vectordb": ["vectordb"],
-				"logger": ["logger"]
-			},
-			"inputs": {
-				"mode": "replace",
-				"debug": true,
-				"debug_preview_len": 180
-			}
-		}
-	],
-	"resources": [
-		{
-			"id": "extractor",
-			"type": "xrmembeddingqueueextractoragentresource",
-			"config": {
-				"claim_limit": {"mode": "fixed", "value": 5}
-			}
-		},
-
-		{"id": "accountparser", "type": "xrmaccountmetaparseragentresource"},
-		{"id": "addressparser", "type": "xrmaddressmetaparseragentresource"},
-		{"id": "contactparser", "type": "xrmcontactmetaparseragentresource"},
-		{"id": "dateparser", "type": "xrmdatemetaparseragentresource"},
-		{"id": "fileparser", "type": "xrmfilemetaparseragentresource"},
-		{"id": "productparser", "type": "xrmproductmetaparseragentresource"},
-		{"id": "projectparser", "type": "xrmprojectmetaparseragentresource"},
-		{"id": "resourceparser", "type": "xrmresourcemetaparseragentresource"},
-		{"id": "tagparser", "type": "xrmtagmetaparseragentresource"},
-		{"id": "taskparser", "type": "xrmtaskmetaparseragentresource"},
-		{"id": "textparser", "type": "xrmtextmetaparseragentresource"},
-		{"id": "parser", "type": "structuredobjectparseragentresource"},
-
-		{
-			"id": "chunker",
-			"type": "xrmchunkeragentresource",
-			"config": {
-				"max_length": {"mode": "fixed", "value": 2000},
-				"min_length": {"mode": "fixed", "value": 500},
-				"overlap": {"mode": "fixed", "value": 50}
-			}
-		},
-
-		{
-			"id": "embeddingcache",
-			"type": "embeddingcacheagentresource",
-			"docks": {
-				"embedding": ["embedder"]
-			},
-			"config": {
-				"model": {"mode": "fixed", "value": "text-embedding-3-small"}
-			}
-		},
-		{
-			"id": "embedder",
-			"type": "openaiembeddingmodelagentresource",
-			"config": {
-				"apikey": {"mode": "config", "section": "openai", "key": "apikey"},
-				"model": {"mode": "fixed", "value": "text-embedding-3-small"}
-			}
-		},
-
-		{
-			"id": "vectordb",
-			"type": "qdrantvectorstoreagentresource",
-			"config": {
-				"endpoint": {"mode": "config", "section": "qdrant", "key": "endpoint"},
-				"apikey": {"mode": "config", "section": "qdrant", "key": "apikey"},
-				"create_payload_indexes": {"mode": "fixed", "value": true}
-			}
-		},
-
-		{"id": "logger", "type": "loggerresource"}
-	]
-}
-```
-
----
-
-## Components
-
-### AiIndexingNode (current coordinator)
-
-The current MissionBay implementation is `AiIndexingNode`. Older flow files and resources must be migrated separately; the startup compatibility fix does not modify user-defined flow configurations.
-
-**Inputs**
-
-* `mode` (`skip | append | replace`)
-
-  * `skip`: if a chunk with the same `hash` already exists in the vector store, the item is skipped.
-  * `append`: always add new points (not recommended for mutable CRM content).
-  * `replace`: delete all old points for the same `content_uuid`, then upsert the new ones.
-
-* `debug` (`bool`)
-
-  * If enabled, logs are echoed to CLI in addition to being sent to the logger resource.
-
-* `debug_preview_len` (`int`)
-
-  * Limits text preview length in debug output.
-
-**Docks**
-
-* `extractor` → `IAgentContentExtractor`
-* `parser` → `IAgentContentParser`
-* `chunker` → `IAgentChunker`
-* `embedder` → `IAiEmbeddingModel`
-* `vectordb` → `Base3\AssistantFoundation\Api\IRetrievalIndex`
-* `logger` → `ILogger` (optional)
-
-**Outputs**
-
-* `stats` (array)
-
-  * Execution statistics, counters, errors, etc.
-
----
-
-### Extractor: XrmEmbeddingQueueExtractorAgentResource
-
-The extractor is the **queue owner**.
-
-It implements `IAgentContentExtractor` and is responsible for:
-
-* Claiming jobs from `base3_embedding_job`
-* Loading sysentry payload and metadata
-* Building `AgentContentItem`
-* Marking queue states via `ack()` / `fail()`
-
-**Claiming semantics**
-
-* Selects `pending` jobs whose lock is expired or missing
-* Marks them `running` and sets `locked_until` to prevent concurrent processing
-* Increases `attempts`
-
-**Superseded behavior**
-
-* The enqueue job can mark older `pending` jobs as `superseded` when a newer upsert is queued.
-* The extractor may also detect jobs that are obsolete compared to `base3_embedding_seen`.
-
----
-
-### Parsers
-
-The pipeline uses multiple parsers, ordered by `getPriority()`.
-
-* Domain parsers (`xrm*metaparseragentresource`)
-
-  * Extract and normalize typed metadata
-  * Remove sensitive fields when required
-  * Provide consistent domain fields to downstream chunking and payload normalization
-
-* `StructuredObjectParserAgentResource`
-
-  * Generic fallback parser
-  * Ensures that structured JSON payloads are converted into a normalized representation
-
-The first parser that `supports()` an item is used.
-
----
-
-### Chunker: XrmChunkerAgentResource
-
-Creates semantically meaningful chunks.
-
-**Config**
-
-* `max_length`
-
-  * Maximum chunk size
-* `min_length`
-
-  * Minimum chunk size before forcing merge
-* `overlap`
-
-  * Character overlap between neighboring chunks
-
-**Metadata propagation**
-
-* Item metadata is merged into every chunk
-* Chunk-specific metadata may be added by the chunker
-* The coordinator adds:
-
-  * `num_chunks` (same value on all chunks)
-  * `chunk_index`
-
----
-
-### Embedder: OpenAIEmbeddingModelAgentResource
-
-Creates numeric vectors from chunk text.
-
-* Input: array of chunk texts
-* Output: array of vectors (`float[]`)
-
-The active `AiIndexingNode` produces `Base3\AssistantFoundation\Dto\RetrievalIndexItem` objects and attaches generated dense vectors.
-
----
-
-### Embedding Cache: EmbeddingCacheAgentResource
-
-Optional caching layer that wraps an embedder.
-
-* Prevents repeated embedding calls for identical text+model inputs
-* Can improve cost and throughput for unchanged content
-
----
-
-### Vector Store: QdrantVectorStoreAgentResource
-
-Persists points in Qdrant.
-
-**Key behaviors**
-
-* Ensures collections exist
-* Uses the configured `IRetrievalCollectionDefinition` for payload and index schema
-* Supports:
-
-  * `upsert(RetrievalIndexItem)`
-  * `existsByHash(collectionKey, hash)`
-  * `deleteByFilter(collectionKey, filter)`
-  * `search(collectionKey, vector, limit, minScore, filterSpec)`
-
-**Deterministic point IDs**
-
-* If `hash` is present: point ID is UUIDv5(hash + chunkIndex)
-* This makes upserts stable and avoids accidental duplicates
-
----
-
-### Retrieval payload contract (current MissionBay)
-
-`Base3\MissionBay\Api\IAgentRagPayloadNormalizer` and `Base3\MissionBay\Dto\AgentEmbeddingChunk`
-no longer exist in the installed MissionBay version. The legacy
-`XrmAgentRagPayloadNormalizer` and its container binding have been removed.
-
-`Base3\AssistantFoundation\Api\IRetrievalCollectionDefinition` now owns the
-index schema, collection mapping, payload validation and projection used by
-`Base3\MissionBay\Node\Ai\AiIndexingNode` and the Qdrant backend. The generic
-`Base3\MissionBay\Retrieval\DefaultRetrievalCollectionDefinition` emits only
-its explicitly defined fields (`text`, `hash`, `collection_key`,
-`content_uuid`, `chunktoken`, `chunk_index`, and optional `num_chunks`).
-XRM-specific filterable metadata such as `tags`, `ref_uuids`, `public` and
-`archive` must be provided by a dedicated collection-definition implementation
-if those fields are needed. Do not assume the old normalizer's payload
-configuration is still active.
-
----
-
-## Jobs
-
-### Worker Job A: XrmEmbeddingEnqueueJob
-
-**Purpose**
-
-* Incrementally scans sysentries based on `changed` timestamp
-* Enqueues:
-
-  * `upsert` for changed/created entries
-  * `delete` when a previously seen UUID disappears
-
-**State handling**
-
-Job A uses `IStateStore` to avoid a custom checkpoint table.
-
-State keys:
-
-* `missionbay.xrm.embedding.sysentry.last_changed`
-* `missionbay.xrm.embedding.sysentry.last_run_at`
-
-**Minimum interval**
-
-* Job A runs at most every 900 seconds.
-* If triggered earlier, it returns a "Skip" message.
-
-**Superseding policy**
-
-When inserting a new upsert job for the same `(source_uuid, collection_key)`, Job A:
-
-* Marks older `pending` upsert jobs as `superseded`
-* Does **not** touch `running` jobs
-
-This avoids race conditions while still preventing queue bloat.
-
----
-
-### Worker Job D: Cleanup (planned)
-
-A daily cleanup job is recommended for retention.
-
-Potential responsibilities:
-
-* Remove old `superseded` jobs beyond retention window
-* Remove `done` jobs older than retention window
-* Remove `error` jobs older than retention window or beyond max attempts
-* Unlock stale `running` jobs with expired `locked_until`
-* Optionally prune `base3_embedding_seen` entries that are deleted for a long time
-
-This job should also track `last_cleanup_at` via `IStateStore`, e.g.
-
-* `missionbay.xrm.embedding.cleanup.last_run_at`
-
----
-
-## Embedding Stages (Detailed)
-
-This historical overview describes the XRM embedding flow. The current MissionBay coordinator is `AiIndexingNode`; verify and update any persisted flow definitions that still reference the removed `AiEmbeddingNode`.
-
-### Stage 0: Input Validation
-
-* `mode` must be one of `skip | append | replace`
-* `embedder` and `vectordb` must be present
-
-### Stage 1: Extraction (Claim)
-
-* For each configured extractor:
-
-  * Call `extract(context)`
-  * Collect returned `AgentContentItem` and bind the extractor as its owner
-
-**Failure handling**
-
-* Extractor errors are counted but do not abort the full run.
-
-### Stage 2: Delete or Upsert routing
-
-* If `item.action == delete`:
-
-  * execute delete stage
-* Else:
-
-  * execute upsert stage
-
-### Stage 3a: Delete stage
-
-* Requires `metadata.content_uuid`
-* Calls vector store:
-
-  * `deleteByFilter(collectionKey, {"content_uuid": <uuid>})`
-
-If no exception is thrown, the delete stage is considered successful.
-
-### Stage 3b: Replace / Dedup stage
-
-* If `mode == skip` and `hash` exists:
-
-  * `existsByHash(collectionKey, hash)` → skip if true
-
-* If `mode == replace`:
-
-  * Requires `metadata.content_uuid`
-  * `deleteByFilter(collectionKey, {"content_uuid": <uuid>})`
-  * This removes the previous version completely.
-
-### Stage 4: Parsing
-
-* Iterates parsers ordered by `getPriority()`
-* Uses the first parser where `supports(item)` is true
-* Calls `parse(item)` to produce `AgentParsedContent`
-
-If parsing fails, the item is treated as failed and `fail()` is invoked.
-
-### Stage 5: Chunking
-
-* Iterates chunkers ordered by `getPriority()`
-* Uses the first chunker where `supports(parsed)` is true
-* Calls `chunk(parsed)` → returns raw chunks
-
-Raw chunk format (expected):
-
-* `text`: string
-* `meta`: optional object
-
-### Stage 6: Chunk normalization
-
-* Empty chunk texts are dropped
-* A normalized list is built so `num_chunks` is stable
-
-For each normalized chunk:
-
-* Merge metadata:
-
-  * `item.metadata`
-  * `parsed.metadata`
-  * `rawChunk.meta`
-* Add `num_chunks` to each chunk metadata
-* Create `RetrievalIndexItem`:
-
-  * `collectionKey`
-  * `chunkIndex`
-  * `text`
-  * `hash`
-  * `metadata`
-
-### Stage 7: Embedding
-
-* Collect all chunk texts
-* Call `embedder->embed(texts)`
-* Assign returned vectors back to corresponding chunks
-
-Empty vectors are treated as embedding failures for the chunk.
-
-### Stage 8: Vector store upsert
-
-For each chunk:
-
-* Skip empty text
-* Skip if vector missing
-* `vectordb->upsert(item)`
-
-### Stage 9: Ack / Fail
-
-For each processed item:
-
-* If successful → `extractor->ack(item, resultMeta)`
-* If failed → `extractor->fail(item, errorMessage, retryHint)`
-
-**Hard rule**
-
-* Only ACK if processing was truly successful.
-* For upsert: requires `stored > 0`.
-
----
-
-## How to Query Qdrant by Sysentry UUID
-
-The payload field is `content_uuid` (upper hex string).
-
-Example:
-
-```bash
-curl -s -X POST "<QDRANT_ENDPOINT>/collections/xrm_content_v1/points/scroll" \
-	-H "Content-Type: application/json" \
-	-H "api-key: <QDRANT_API_KEY>" \
-	-d '{"filter":{"must":[{"key":"content_uuid","match":{"value":"<UUID_HEX>"}}]},"limit":50,"with_payload":true,"with_vector":false}' \
-| jq -r '.result.points[] | {chunk_index:.payload.chunk_index,chunktoken:.payload.chunktoken,type:.payload.type_alias,name:.payload.name,text:(.payload.text[0:200])}'
-```
-
----
-
-## License (GPL v3)
-
-This project is licensed under the **GNU General Public License, Version 3**.
-
-You may:
-
-* Use
-* Modify
-* Redistribute
-
-Under the conditions of GPLv3, including:
-
-* Source code availability for distributed derivatives
-* Same license for derivative works
-
-A copy of the license should be included as `LICENSE`.
-
-If you did not receive a copy, see the GNU website for the full text of the GPL v3.
+The existing Memora relation events and content fingerprint detect changes to the adjacency list, including removal of the last allocation. The ordinary full inventory scan replaces existing payloads with the new schema even if the source timestamps are unchanged. A scan that was already running may have passed some entries before deployment; the next complete scan from its start reconciles those too. Pending upserts fetch the current metadata. The configured Qdrant service creates the integer payload index during its existing collection initialization when payload-index creation is enabled. Old `ref_uuids` values disappear as points are replaced; the obsolete physical index is not automatically deleted. No native records, queue tables, cursor, or existing collection need to be reset. Do not use the former `ref_uuids` retrieval filter in new configurations.
