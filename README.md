@@ -50,9 +50,9 @@ Local retrieval integration test from the XRM root: `php plugin/MissionBayXrm/te
 
 ## Stable collection schema for flexible Memora types
 
-The XRM collection schema declares only the generic retrieval fields and stable native entry metadata: `entry_uuid`, `entry_id`, `type_alias`, `public`, `archive`, `name`, `tags`, `allocs`, `users`, and `groups`. Reader IDs and tags keep their existing exact filter indexes. The definition no longer declares or copies the hard-coded business-domain fields such as `task.done`, `contact.firstname`, or `project.projid`, nor the old standalone `mime` projection. Business content is processed by the existing structured parser and XRM chunker into searchable text. Adding an entry type or a field in Memora does not require a new collection definition or payload index. Existing type-specific parser resources are retained; they are not a mandatory schema catalogue. Exact structured retrieval filtering on arbitrary business fields is not part of this change; use the native XRM query path for structured business queries. Existing native read checks, redaction, tags and event/inventory reconciliation remain in force.
+The XRM collection schema declares only the generic retrieval fields and stable native entry metadata: `entry_uuid`, `entry_id`, `type_alias`, `public`, `archive`, `name`, `created`, `changed`, `tags`, `allocs`, `users`, and `groups`. The collection additionally indexes the derived `phonetic_phrase_v1` representation. Reader IDs and tags keep their existing exact filter indexes. The definition no longer declares or copies the hard-coded business-domain fields such as `task.done`, `contact.firstname`, or `project.projid`, nor the old standalone `mime` projection. Business content is processed by the existing structured parser and XRM chunker into searchable text. Adding an entry type or a field in Memora does not require a new collection definition or payload index. Existing type-specific parser resources are retained; they are not a mandatory schema catalogue. Exact structured retrieval filtering on arbitrary business fields is not part of this change; use the native XRM query path for structured business queries. Existing native read checks, redaction, tags and event/inventory reconciliation remain in force.
 
-Existing physical indexes are not dropped automatically. The Collections row details show expected and actual schemas separately, including any previously created extra indexes. A confirmed empty test collection can be explicitly deleted and recreated through the existing collection administration if the operator wants to remove those indexes. Do not delete a populated collection merely to update its schema; old payloads and index entries require an explicitly planned reconciliation of the derived data. New upserts no longer write the removed business-domain payload fields.
+Existing physical indexes are not dropped automatically. The Collections row details show expected and actual schemas separately, including any previously created extra indexes. A confirmed empty test collection can be explicitly deleted and recreated through the existing collection administration if the operator wants to remove those indexes. Do not delete a populated collection merely to update its schema without an explicitly planned rebuild of the derived data. The multilingual retrieval upgrade below requires such a controlled rebuild. New upserts no longer write the removed business-domain payload fields.
 
 ## Native filter catalogues
 
@@ -69,3 +69,174 @@ Local regression from the XRM root: `php plugin/MissionBayXrm/test/Integration/E
 The provider uses `IEntityRelationService::getRelationIds()` directly. Each point contains `allocs`, a sorted unique list of positive native peer entry IDs, including connections to reference placeholders and entries outside the configured embedding selection. This replaces the previous UUID-only `ref_uuids` projection, which unnecessarily loaded and validated every connected entry. The own entry UUID remains the stable source locator; malformed content identity still fails with its numeric ID and hex length. Peer content is not fetched or added to embedding text. The local graph is traversable using the integer indexes `entry_id` and `allocs` with `eq` or `in`; IDs are scoped to the XRM represented by the collection. Every retrieved target still requires the existing native `entry/view` decision. Related entries not indexed in the collection cannot be returned by vector retrieval.
 
 The existing Memora relation events and content fingerprint detect changes to the adjacency list, including removal of the last allocation. The ordinary full inventory scan replaces existing payloads with the new schema even if the source timestamps are unchanged. A scan that was already running may have passed some entries before deployment; the next complete scan from its start reconciles those too. Pending upserts fetch the current metadata. The configured Qdrant service creates the integer payload index during its existing collection initialization when payload-index creation is enabled. Old `ref_uuids` values disappear as points are replaced; the obsolete physical index is not automatically deleted. No native records, queue tables, cursor, or existing collection need to be reset. Do not use the former `ref_uuids` retrieval filter in new configurations.
+
+## Multilingual and phonetic retrieval
+
+The existing `xrmretrievalcollectiondefinition` specializes the generic MissionBay collection without replacing its resolver, indexing flow or `retrievalagenttool`. The configured embedding dimensions, native content IDs, tags, allocations, optional public/active restrictions and mandatory native read decisions remain unchanged. The two native reader arrays `users` and `groups` are the XRM counterpart to ILIAS reader-role metadata. Do not copy ILIAS role IDs or introduce a second authorization path.
+
+| Representation | Purpose |
+| --- | --- |
+| `dense_text_v1` | Semantic retrieval with the configured dense model |
+| `bm25_text_v1` | Language-neutral lexical BM25, sparse IDF |
+| `phonetic_bm25_v1` | Phonetic BM25, sparse IDF |
+| `text` | Multilingual full-text and ordered phrase matching |
+| `phonetic_phrase_v1` | Ordered matching of namespaced phonetic tokens |
+
+Both sparse channels use `qdrant/bm25`, multilingual tokenization, ASCII folding, no stemming and an empty stopwords object, matching the ILIAS collection settings. The existing `PhoneticTextMaterializer` uses the existing Cologne and Soundex encoders for every XRM chunk and every phonetic query; no authoritative XRM content-language metadata is assumed. The materializer retains its existing token exclusions (including short words, common stopwords, URLs and email addresses). Phonetic phrase matching uses the resulting ordered token stream, not character equality or a separate fuzzy-name algorithm. Empty phonetic representations are omitted by the existing indexing path. The phonetic phrase payload is internal and is not included in agent context.
+
+The shared retrieval tool supports `semantic`, `lexical`, `phonetic`, `exact`, `hybrid`, and `auto`. The existing `phonetic` argument (`on`, `off`, `auto`) controls the phonetic channel; hybrid and auto use all three available channels when phonetic materialization is enabled and nonempty. The existing `phrases`, `required_terms` and `excluded_terms` arguments retain their semantics. In `phonetic` mode, `phrases` are materialized by the same encoders before matching. The `name` field is now a multilingual text index instead of a keyword index and exposes `text` and `phrase` operators, matching ILIAS title search. Use `entry_uuid` or `entry_id` for exact entry identity. No existing agent filter previously exposed `name`; review any deployment-specific direct backend use of the former keyword index.
+
+Native `created` and `changed` timestamps from `XrmEntryContentProvider` are retained in the vector payload and projected to authorized context. They are the entry creation and last-change timestamps, not dates in arbitrary typed business fields. They use the existing native timestamp string convention (`YYYY-MM-DD HH:MM:SS`) without inventing a timezone conversion, and support datetime range filters (`gt`, `gte`, `lt`, `lte`). Confirm the native database and Qdrant datetime interpretation for the deployment. No new business field catalogue is introduced.
+
+### Qdrant server requirement
+
+**Qdrant >= 1.19.0 is required for the multilingual and phonetic XRM collection definition.** This is a server-side requirement for `xrmretrievalcollectiondefinition`, not a new global MissionBay requirement. Both `bm25_text_v1` and `phonetic_bm25_v1` use the following language-neutral `qdrant/bm25` inference options during indexing and retrieval:
+
+```json
+{
+	"stemmer": {"type": "none"},
+	"stopwords": {},
+	"tokenizer": "multilingual",
+	"ascii_folding": true
+}
+```
+
+The explicit disabled stemmer and empty stopwords object are supported by the language-neutral BM25 configuration introduced in Qdrant 1.19.0. The earlier `language: "none"` option is deprecated as of that version. See the [Qdrant sparse vector search documentation, Language-neutral Text Processing](https://qdrant.tech/documentation/search/text-search/sparse-vector-search/). Keep the same inference options for indexing and querying; do not remove them or substitute an older configuration to bypass a server compatibility error.
+
+Before enabling the embedding jobs, check the actual connected Qdrant server version (`GET /` on the Qdrant HTTP endpoint). Collection creation alone does not establish that the server accepts the BM25 inference options. An incompatible server can reject an upsert with HTTP 400, `Invalid BM25 config`, and a `StemmingAlgorithm` deserialization error. Upgrade the affected Qdrant deployment before resuming indexing. In the XRM deployment on 2026-12-14, the operator reported that indexing resumed after upgrading to Qdrant 1.20.3; complete indexing and retrieval acceptance were not yet verified.
+
+For this version incompatibility alone, do not delete the collection or reset seen and inventory state again if the required collection schema is already present and the inference options remain unchanged. After the upgrade, inspect the existing embedding queue and retry affected failed upserts through its existing lifecycle. Verify successful upserts and lexical, phonetic and hybrid searches against the upgraded server before accepting the rebuild.
+
+### Required controlled rebuild
+
+The shared Qdrant store rejects an existing collection without the new sparse vector. Existing text indexes also need different tokenizer parameters. Use the existing Collections administration to delete and recreate the affected collection from the new definition. Do not retain an old collection in production or add a new schema resolver, migration path, or indexing job. Verify the Qdrant server requirement above before starting the rebuild and keep `create_payload_indexes` enabled in the configured vector store. PHP must provide `mbstring` for the shared phonetic materializer.
+
+1. Stop `embeddingenqueuejob` and `embeddingworkerjob` and drain all in-flight invocations, including long-running worker processes. Temporarily disable the affected embedding orchestrator(s) so native mutation events do not enqueue refresh requests during maintenance. Stop the queue cleanup job too if enabled. Keep the affected retrieval collection unavailable to agents during the rebuild and acceptance checks.
+2. Save the original source revision, collection configuration, Qdrant snapshot and the relevant SQL rows (job, seen and inventory state) for a consistent rollback. Install the patch. Ensure the affected collection still explicitly selects `xrmretrievalcollectiondefinition`; keep its logical key, backend name, embedding and vector presets unchanged.
+3. Delete the affected Qdrant collection and recreate it through the existing Collections administration. Check that the actual schema has all three vector names, both sparse IDF modifiers, multilingual `text` and `name` phrase indexes, whitespace `phonetic_phrase_v1` phrase index, `created` and `changed` datetime indexes and the unchanged reader/identity/graph indexes. The point count must be zero. Do not restart the worker on an incompatible collection.
+4. Reset the shared inventory and queue data for the exact orchestrator that owns this collection. Delete rows, not tables: migrations have already registered their schema. `base3_statestore` stores independent inventory scan state; merely emptying seen and job does not restart an active inventory from the beginning. Run the following in the XRM database after identifying the correct orchestrator ID in the existing embedding administration. Repeat for each rebuilt collection's orchestrator. `xrm` below is an example, not an assumed production ID. Do not run this for other orchestrators or delete unrelated state.
+
+```sql
+SET @orchestrator_id = 'xrm';
+SET @prefix = CONCAT('missionbay.embedding.enqueue.', @orchestrator_id, '.');
+SET @provider = CONCAT(@prefix, 'provider.xrmentrycontentprovider.xrm.entry.');
+
+SELECT orchestrator_id, COUNT(*) AS jobs
+FROM base3_embedding_job GROUP BY orchestrator_id;
+SELECT orchestrator_id, COUNT(*) AS seen
+FROM base3_embedding_seen GROUP BY orchestrator_id;
+
+START TRANSACTION;
+DELETE FROM base3_embedding_job WHERE orchestrator_id = @orchestrator_id;
+DELETE FROM base3_embedding_seen WHERE orchestrator_id = @orchestrator_id;
+DELETE FROM base3_statestore WHERE `key` IN (
+	CONCAT(@prefix, 'requested_scan'),
+	CONCAT(@prefix, 'completed_scan_request'),
+	CONCAT(@prefix, 'scan_started_at'),
+	CONCAT(@prefix, 'scan_request'),
+	CONCAT(@prefix, 'scan_selection'),
+	CONCAT(@prefix, 'completed_selection'),
+	CONCAT(@prefix, 'last_run_at'),
+	CONCAT(@provider, 'cursor'),
+	CONCAT(@provider, 'scan_done')
+);
+COMMIT;
+```
+
+The SQL targets the current XRM provider and the exact global inventory keys from `EmbeddingInventoryRunner`, rather than a wildcard prefix that might match a different orchestrator ID. There is no need to reset the scheduler's round-robin marker, global worker state, settings, migration history or dense embedding cache. Existing dense embeddings for identical input may be reused safely; lexical and phonetic representations are produced for the new collection by the same indexing flow.
+
+5. Re-enable the affected orchestrator(s) and the existing jobs after recreation and reset. The missing selection marker causes the next inventory invocation to start at the initial cursor (native ID 0), and empty seen/job records force fresh upsert work. The queue's current scan eligibility and existing batch sizes (1,000 inventory candidates, five indexing claims) remain in force. Do not change filters or introduce a second job. A stopped worker alone is not sufficient if another instance is still running the old code.
+6. Observe the complete inventory and queue processing, including pending, running and error counts. Verify actual stored vectors and representative semantic, BM25, exact/phrase, phonetic and hybrid searches, required/excluded terms, name and date filters, allocations, browse and context. Verify native read denial and rights withdrawal for each retrieval mode before making the collection available again. Restore the cleanup job's previous setting if it was stopped.
+
+Rollback before acceptance: stop and drain the affected jobs again, disable affected orchestrators and retrieval, restore the original complete MissionBayXrm revision (remove any files introduced by the patch), the original Qdrant snapshot and the matching scoped job/seen/inventory-state backup. Do not combine old code with a partially rebuilt collection or queue. Restart the old worker processes with the restored code and verify their original behavior. If native entries changed during maintenance, reconcile the restored snapshot through a complete scan of the existing source before exposing retrieval. Backup retention and deletion remain operator-controlled. These maintenance steps require the deployment's real database and Qdrant connection; local HTTP doubles do not prove live behavior or rollback.
+
+Local regression: `php plugin/MissionBayXrm/test/Integration/RetrievalReadAccessSmoke.php`. The test exercises fresh collection creation requests, rejection of the old sparse schema, vector and payload upserts, explicit search modes, RRF, agent name/date filters, ACL conjunction and native decisions. With `mbstring` installed it additionally exercises the actual phonetic materializer and phonetic/automatic/hybrid tool calls. The provider unit test also checks native timestamp propagation. Live Qdrant matching/ranking and the SQL reset require controlled deployment verification.
+
+## Direct native XRM read tool and Program Tool Loop
+
+`xrmreadagenttool` is a read-only agent resource that delegates all entry selections to the existing native Memora services. Configure a component preset of this type with the `tool` capability; no docks or resource settings are needed. Attach the preset to the authorized agent through the existing MissionBay configuration. Keep the existing `retrievalagenttool` preset with its embedding and vector store docks. Use the existing `program-tool-loop` orchestrator profile for program execution. Do not configure another agent registry, executor or embedding flow. Module registration/classmap discovery and DI use the normal BASE3 mechanisms. Complete or cancel existing paused programs before deploying changed contracts; a new turn uses the new definitions.
+
+| Function | Successful output (in addition to `ok: true`) |
+| --- | --- |
+| `xrm_help` | `functions` with input/output schemas, `guidance` |
+| `xrm_catalog` | `area`, `items`, `total`, `limit`, `offset`, `has_more`, `next_offset` |
+| `xrm_search` | Entry page: `items`, `total`, `limit`, `offset`, `has_more`, `next_offset` |
+| `xrm_get` | Same entry page, selected by native IDs/UUIDs |
+| `xrm_relations` | Same entry page, matching readable related entries |
+| `xrm_count` | `total` (distinct readable entries before pagination) |
+| `xrm_aggregate` | Group page `items` (`group`, `entry_count`, `value`), `operation`, `group_by`, pagination |
+| `xrm_activity` | `entry_id`, `kind`, `items`, `limit`, `has_more` |
+| `xrm_file` | `entry`, `encoding`, `content`, `bytes` |
+
+All nine functions provide explicit program input/output schemas. Errors return `ok: false`, `error_code` and `error`; successful empty results remain distinguishable from failure. Entry pages always include `entry_id`, `entry_uuid` and `type` per item. The existing section-selection parameter `include` retains the full record shape: `name`, `archive`, `dellock`, `created`, `changed`, `etag`, `data`, `metadata`, `system_tags`, `access`, with unrequested sections set to null. Alternatively, `xrm_search`, `xrm_get` and `xrm_relations` accept `fields` for an exact compact projection. Do not combine `fields` and `include`. With `fields: []` only the three identity fields are returned. `fields: ["name", "data.country", "metadata.rating"]` additionally returns the name and objects with those selected keys; requested keys absent on a row are null. Whole `data`/`metadata` sections may also be selected, but not together with individual keys of that section. The output schemas distinguish required identity fields from optional projected fields. Dynamic data and metadata are objects or null; discover the permitted keys and their types in `xrm_catalog`. Read `xrm_help` (optionally with `function`) for the current machine-readable contracts and `xrm_catalog` for the installed types, fields, modules, scopes, system tag meanings, metadata keys, relation counts and separate tag entries. No installation-specific aliases are fixed in the implementation. For example, the supplied installation defines `dancephotographydancer` as contact plus its required system tags, and `dancephotographyshooting` as project plus its required system tags. These are sample module names, not built-in assumptions.
+
+Search/count/aggregate share Memora's domain query grammar described in Memora's README. Page sizes are bounded (100), as are nested relations (three hops), expression depth and list sizes. Relation paths can be followed by multiple calls within a program; this is not an unlimited graph crawler. File metadata is the default; explicit text or base64 content is limited to 65,536 bytes. Access checks use the current native actor; the read tool intentionally does not limit results to the active UI profile. Archive defaults to all. Protected credential fields/keys and technical file paths are omitted; arbitrary free-text secrets are not automatically detected. No native writes are offered.
+
+### Program example: retrieval to native relations and back
+
+The program below was executed by the existing ToolProgramParser and ToolProgramInterpreter in the integration fixture. It locates initial chunks, follows their native XRM IDs to shooting entries in the current database, and restricts a second retrieval search to those native IDs. The actual configured module must exist in the installation. `entry_uuid` and `entry_uuids` may be used instead. `retrieval_ref` is only for chunk context. The same collection and installation must be used; current Memora results can differ from an asynchronously updated index. A successful empty native selection must not become an unfiltered retrieval request.
+
+```javascript
+let r = tools.retrieval_search({query:"dancer",mode:"lexical",phonetic:"off"});
+if (r.status !== "success" || !r.output.ok) { return null; }
+let ids = r.output.results.map(x => x.context.entry_id);
+if (ids.length === 0) { return []; }
+let g = tools.xrm_relations({source_ids:ids,query:{modules:["dancephotographyshooting"],archive:"none"}});
+if (g.status !== "success" || !g.output.ok) { return null; }
+let live = g.output.items.map(x => x.entry_id);
+if (live.length === 0) { return []; }
+let b = tools.retrieval_search({query:"portrait",mode:"lexical",phonetic:"off",filters:[{field:"entry_id",operator:"in",value:live}]});
+if (b.status !== "success" || !b.output.ok) { return null; }
+return {live:live,rag:b.output.results.map(x => x.context.entry_id)};
+```
+
+A Memora-first program can use `xrm_search` with `query.modules`, `system_tags_all`, `where` and `related`, then pass `items.map(x => x.entry_id)` to a retrieval `entry_id`/`in` filter. Process additional pages explicitly using `next_offset`; a page is not the complete data set. `xrm_count` provides exact counts without downloading all entries. Retrieval and native calls both enforce their respective existing native read boundaries.
+
+### Compact native program reads
+
+For structured questions, prefer `query.modules`, `types`, exact system-tag and relation filters over a broad free-text search. Use `xrm_count` or `include_count:true` for the complete matching count; do not infer a total from a truncated page. Request only the fields needed for local computation. Both the technical call `status` and the domain `output.ok` must be checked before accessing `items`. The current tool name can be prefixed by the configured preset; use the discovered active name.
+
+The existing parser now also supports `while (condition) { ... }`. This example is the locally tested three-page synthetic relation traversal (fixture source ID 1000, 295 readable addresses and one hidden address). Replace the ID and selection with the actual domain values. It collects the country codes without returning complete records. For distinct country counts, prefer the existing native aggregation when the relation criteria are expressible in one query.
+
+```javascript
+let countries = [];
+let offset = 0;
+let count = 0;
+let pages = 0;
+while (true) {
+	let r = tools.xrm_relations({source_ids:[1000],query:{types:["address"]},fields:["data.country"],limit:100,offset:offset});
+	if (r.status !== "success" || !r.output.ok) { return null; }
+	let next = r.output.next_offset;
+	let more = r.output.has_more;
+	let items = r.output.items;
+	r = null;
+	count += items.length;
+	for (let item of items) {
+		countries.push(item.data.country);
+	}
+	pages++;
+	if (!more) { break; }
+	if (next <= offset) { return null; }
+	offset = next;
+}
+return {count:count,pages:pages,countries:countries};
+```
+
+The fixture processes three native calls in one program, without changing VM limits. It compares a full 100-entry page containing long descriptions with the selected-country projection (644,691 versus 10,791 JSON bytes in the fixture). These are synthetic data sizes, not a production benchmark. Keep the existing instruction, state, cumulative processing and result limits. Release unneeded intermediate results and use native filtering/counting/aggregation rather than repeatedly iterating large objects. No vector index changes are needed.
+
+### Deployment and verification
+
+The original direct-read installation requires the Memora, DataHawk, MissionBay and MissionBayXrm changes together. The incremental compact-read/while/collation patch updates only Memora, MissionBay and MissionBayXrm; DataHawk is unchanged. Back up the exact files overwritten by the incremental patch before extraction. It introduces no new classes or files that need removal; rollback restores these complete files from that backup (not a pre-direct-read revision). Complete or cancel affected paused programs before changing the tool contracts; no settings, grants or source data should be deleted. The existing read resource preset remains valid.
+
+For the original installation: No new tables, migrations, embedding jobs, queue/seen reset or collection recreation is required. The `archive` filter and projection use the already indexed native field. Existing jobs can continue using their established lifecycle after the deployment has been completed consistently. Back up the overwritten source files (including previous retrieval/Qdrant documentation updates) before installing. To roll back, first finish/cancel affected agent programs, detach the new read resource from configured agents, restore overwritten files from the exact pre-install revision and run `bash rollback-xrm-read-tool-new-files.sh` from the installation root to remove only added source/test/language files. Refresh the existing classmap if necessary. Do not delete native data or the vector index as part of this source rollback. Existing agent and retrieval configuration remains under the usual administration.
+
+Local checks from XRM root:
+
+```sh
+php plugin/MissionBayXrm/test/Integration/XrmReadSmoke.php
+php plugin/MissionBayXrm/test/Integration/RetrievalReadAccessSmoke.php
+python3 plugin/Memora/test/Search/search_query_fixture.py
+php plugin/Memora/test/Service/MemoraSearchIndexSmoke.php
+```
+
+The first integration test uses production Memora extensions and the DataHawk compiler against a synthetic SQLite fixture translating MySQL-specific functions, plus a mocked Qdrant transport and the actual program parser/interpreter. It checks query composition, dynamic catalog, metadata, native access, archive states, paths, count, grouping, files and bidirectional identity chaining. The second checks retrieval query construction and its output contracts. The updated native fixture also checks the previous `getEntries()` options and result shapes, inventory visibility, mixed projection schemas, and a 295-neighbor `while` program. The existing MissionBay `ProgramToolLoopTest` exercises loop control, cancellation, instruction limits and approval/resume. The native SQL regression `plugin/Memora/test/Search/SearchCollationRegression.sql` can be executed in a test MySQL/MariaDB session. The SQLite fixture verifies the generated SQL shape, not native collation semantics. These local checks do not establish native MySQL/MariaDB compatibility, Qdrant ranking, LLM program generation, staging/live performance or deployment-level revocation. Test representative data and authorization withdrawal on the real installation before enabling broad use.

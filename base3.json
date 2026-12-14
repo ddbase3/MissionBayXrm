@@ -3,7 +3,7 @@
 	"name": "MissionBayXrm",
 	"namespace": "Base3\\MissionBayXrm",
 	"version": "5.0.0",
-	"description": "Embedding pipeline that synchronizes XRM sysentry content into a Qdrant vector database",
+	"description": "XRM embedding and retrieval integration with live native Memora read tools",
 	"license": "GPL-3.0-or-later",
 	"maintainers": [
 		{

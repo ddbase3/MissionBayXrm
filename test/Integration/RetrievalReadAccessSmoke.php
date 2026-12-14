@@ -1,6 +1,8 @@
 <?php declare(strict_types=1);
 
 use Base3\AssistantFoundation\Api\IRetrievalFilterProvider;
+use Base3\AssistantFoundation\Api\IPhoneticEncoder;
+use Base3\AssistantFoundation\Dto\RetrievalIndexItem;
 use Base3\AssistantFoundation\Dto\RetrievalSearchRequest;
 use Base3\Core\Authorization\AuthorizationMultiplexer;
 use Base3\Core\Authorization\Base3System\Base3SystemAuthorizationService;
@@ -15,6 +17,9 @@ use Base3\MissionBay\Context\AgentContext;
 use Base3\MissionBay\Resource\AgentTool\Retrieval\RetrievalAgentTool;
 use Base3\MissionBay\Retrieval\DefaultRetrievalCollectionDefinition;
 use Base3\MissionBay\Retrieval\PhoneticTextMaterializer;
+use Base3\MissionBay\Retrieval\Phonetic\ColognePhoneticEncoder;
+use Base3\MissionBay\Retrieval\Phonetic\SoundexPhoneticEncoder;
+use Base3\MissionBay\Resource\EmbeddingModel\Dummy\DummyEmbeddingModelAgentResource;
 use Base3\MissionBay\Retrieval\RetrievalCollectionDefinition;
 use Base3\MissionBay\Service\ConfiguredServiceRuntimeResolver;
 use Base3\MissionBay\Service\RetrievalCollectionConfigRepository;
@@ -60,12 +65,14 @@ function store(RetrievalCollectionDefinition $definition, array $responses, arra
 	return $store;
 }
 function searchRequest(string $key = 'xrm', ?array $filter = null, string $mode = 'lexical'): RetrievalSearchRequest {
-	return new RetrievalSearchRequest(collectionKey: $key, query: 'example', mode: $mode, denseVector: [0.1, 0.2], filterSpec: $filter, limit: 10);
+	return new RetrievalSearchRequest(collectionKey: $key, query: 'example', mode: $mode, denseVector: [0.1, 0.2], filterSpec: $filter, phoneticText: $mode === 'hybrid' ? 'phcolognev1x08615 phsoundexv1xe251' : '', limit: 10);
 }
 function tool(RetrievalCollectionDefinition $definition, EmbeddingRefreshTestClassMap $map, QdrantVectorStoreServiceTestDouble1 $store, array $filters = []): RetrievalAgentTool {
 	$tool = new RetrievalAgentTool(new ConversationConfigValueResolverDouble(), $definition, new PhoneticTextMaterializer($map, $definition));
 	$tool->setConfig(['collectionkey' => 'xrm']);
-	$tool->init(['vectorstore' => [$store], 'filters' => $filters], new AgentContext());
+	$embedding = new DummyEmbeddingModelAgentResource(new ConversationConfigValueResolverDouble());
+	$embedding->setConfig(['dimension' => 2]);
+	$tool->init(['embedding' => [$embedding], 'vectorstore' => [$store], 'filters' => $filters], new AgentContext());
 	return $tool;
 }
 
@@ -100,12 +107,37 @@ $container->set(IAuthorizationService::class, $authorization, IContainer::SHARED
 $xrm = $container->get(XrmRetrievalCollectionDefinition::class);
 $map->named[IRetrievalCollectionSchema::class] = [XrmRetrievalCollectionDefinition::getName() => $xrm, DefaultRetrievalCollectionDefinition::getName() => $base];
 $definition = new RetrievalCollectionDefinition($repository, $map);
+$cologne = new ColognePhoneticEncoder();
+$soundex = new SoundexPhoneticEncoder();
+$map->named[IPhoneticEncoder::class] = [ColognePhoneticEncoder::getName() => $cologne, SoundexPhoneticEncoder::getName() => $soundex];
+$schema = $definition->getIndexSchema('xrm');
+check($schema['dense']['size'] === 2, 'Dense dimensions must remain configured by the shared resolver.');
+check($schema['lexical']['options']['tokenizer'] === 'multilingual' && $schema['lexical']['options']['ascii_folding'] === true && $schema['lexical']['options']['stemmer'] === ['type' => 'none'], 'Lexical normalization differs from ILIAS.');
+check(json_encode($schema['lexical']['options']['stopwords']) === '{}', 'Stopwords must be an empty JSON object.');
+check($schema['phonetic']['name'] === 'phonetic_bm25_v1' && $schema['phonetic']['source'] === 'phonetic' && $schema['phonetic']['modifier'] === 'idf' && $schema['phonetic']['model'] === 'qdrant/bm25', 'Missing phonetic sparse representation.');
+check(json_encode($schema['lexical']['options']) === json_encode($schema['phonetic']['options']), 'Sparse normalization diverged.');
+check($schema['phonetic_phrase'] === ['field' => 'phonetic_phrase_v1', 'source' => 'phonetic_phrase'], 'Missing phonetic phrase representation.');
+check($definition->getPhoneticEncoderNames('xrm') === [ColognePhoneticEncoder::getName(), SoundexPhoneticEncoder::getName()], 'XRM must use both existing phonetic encoders.');
+check($definition->getPhoneticEncoderNames('xrm', ['lang' => 'de']) === $definition->getPhoneticEncoderNames('xrm'), 'Index and query encoders must agree without an authoritative XRM content language.');
+check($definition->getPhoneticEncoderNames('generic') === [] && !isset($definition->getIndexSchema('generic')['phonetic']), 'Generic collection changed.');
+check($cologne->encode('Meier') === $cologne->encode('Meyer') && $soundex->encode('Meier') === $soundex->encode('Meyer'), 'Existing encoders do not match test names.');
+$phrase = 'phcolognev1x' . $cologne->encode('Stefan') . ' phsoundexv1x' . strtolower($soundex->encode('Stefan'))
+	. ' phcolognev1x' . $cologne->encode('Meier') . ' phsoundexv1x' . strtolower($soundex->encode('Meier'));
 
-$expectedFields = ['text', 'hash', 'collection_key', 'content_uuid', 'chunktoken', 'chunk_index', 'num_chunks', 'entry_uuid', 'entry_id', 'type_alias', 'public', 'archive', 'name', 'tags', 'allocs', 'users', 'groups'];
+
+$expectedFields = ['text', 'hash', 'collection_key', 'content_uuid', 'chunktoken', 'chunk_index', 'num_chunks', 'entry_uuid', 'entry_id', 'type_alias', 'public', 'archive', 'name', 'created', 'changed', 'tags', 'allocs', 'users', 'groups', 'phonetic_phrase_v1'];
 check(array_keys($definition->getPayloadSchema('xrm')) === $expectedFields, 'Collection schema must not depend on business fields.');
+$payloadSchema = $definition->getPayloadSchema('xrm');
+$phraseIndex = ['type' => 'text', 'index' => true, 'params' => ['tokenizer' => 'multilingual', 'lowercase' => true, 'ascii_folding' => true, 'phrase_matching' => true]];
+check(array_diff_key($payloadSchema['text'], ['output_schema' => true]) === $phraseIndex && array_diff_key($payloadSchema['name'], ['output_schema' => true]) === $phraseIndex, 'Text and name indexes must use ILIAS normalization.');
+check($payloadSchema['phonetic_phrase_v1'] === ['type' => 'text', 'index' => true, 'params' => ['tokenizer' => 'whitespace', 'lowercase' => false, 'phrase_matching' => true]], 'Phonetic phrase index not configured.');
+check(array_diff_key($payloadSchema['created'], ['output_schema' => true]) === ['type' => 'datetime', 'index' => true] && $payloadSchema['changed'] === $payloadSchema['created'], 'Native timestamp indexes missing.');
+$filterSchema = $definition->getAgentFilterSchema('xrm');
+check($filterSchema['name']['operators'] === ['text', 'phrase'] && $filterSchema['created']['operators'] === ['range'] && $filterSchema['changed']['operators'] === ['range'], 'New agent filter operators missing.');
 $metadata = [
 	'content_uuid' => str_repeat('B', 32), 'entry_uuid' => str_repeat('A', 32), 'entry_id' => 22,
 	'type_alias' => 'new_custom_type', 'public' => 0, 'archive' => 0, 'name' => 'Flexible entry',
+	'created' => '2026-12-01 10:00:00', 'changed' => '2026-12-08 10:00:00',
 	'tags' => ['keep'], 'allocs' => [23, 24], 'users' => [42], 'groups' => [5],
 	'new_custom_type' => ['custom_field' => 'New value'], 'account' => ['accounttype' => 'test'],
 	'text' => ['mime' => 'text/plain']
@@ -115,11 +147,13 @@ $source = new \Base3\MissionBay\Dto\AgentContentItem(action: 'upsert', collectio
 	isBinary: false, size: 1, metadata: $metadata);
 $parsed = (new \Base3\MissionBay\Resource\Parser\StructuredObject\StructuredObjectParserAgentResource())->parse($source);
 check($parsed->structured['payload']['custom_field'] === 'New value', 'Structured parser lost new field.');
-$payload = $definition->buildPayload(new \Base3\AssistantFoundation\Dto\RetrievalIndexItem('xrm', 0, 'Custom_field: New value', 'hash', $parsed->metadata));
+$payload = $definition->buildPayload(new \Base3\AssistantFoundation\Dto\RetrievalIndexItem('xrm', 0, 'Custom_field: New value', 'hash', $parsed->metadata, [], ['phonetic_phrase' => $phrase]));
 check(!isset($payload['new_custom_type']) && !isset($payload['account']) && !isset($payload['mime']) && is_string($payload['text']), 'Domain metadata must not add keys or replace scalar text.');
 check($payload['users'] === [42] && $payload['groups'] === [5] && $payload['tags'] === ['keep'], 'Stable ACL or tags lost during payload projection.');
+check($payload['phonetic_phrase_v1'] === $phrase && !isset($definition->projectPayload('xrm', $payload)['phonetic_phrase_v1']), 'Phonetic phrase must be indexed but not returned as agent context.');
+check($payload['created'] === $metadata['created'] && $definition->projectPayload('xrm', $payload)['changed'] === $metadata['changed'], 'Native timestamps lost.');
 check($payload['allocs'] === [23, 24] && !array_key_exists('ref_uuids', $payload), 'Allocation IDs lost during payload projection.');
-check($definition->getPayloadSchema('xrm')['allocs'] === ['type' => 'integer', 'index' => true], 'Allocation index must be integer.');
+check(array_diff_key($definition->getPayloadSchema('xrm')['allocs'], ['output_schema' => true]) === ['type' => 'integer', 'index' => true], 'Allocation index must be integer.');
 check($definition->getAgentFilterSchema('xrm')['entry_id']['type'] === 'integer' && $definition->getAgentFilterSchema('xrm')['allocs']['operators'] === ['eq', 'in'], 'Graph traversal filters missing.');
 check($definition->projectPayload('xrm', $payload)['allocs'] === [23, 24], 'Graph adjacency not projected to retrieval context.');
 $metadata['type_alias'] = 'task';
@@ -149,7 +183,55 @@ foreach ($calls[0]['body']['prefetch'] as $prefetch) {
 	check($prefetch['filter']['must'] === [['key' => 'tags', 'match' => ['value' => 'keep']], $acl], 'ACL not independently ANDed with tags.');
 	check($prefetch['filter']['should'] === [['key' => 'type_alias', 'match' => ['value' => 'text']]], 'Caller OR could bypass reader ACL.');
 }
-check(count($calls[0]['body']['prefetch']) === 2, 'Hybrid search channel missing.');
+check(array_column($calls[0]['body']['prefetch'], 'using') === ['dense_text_v1', 'bm25_text_v1', 'phonetic_bm25_v1'] && $calls[0]['body']['query'] === ['fusion' => 'rrf'], 'Hybrid search must fuse three channels.');
+// All explicit strategies retain the mandatory read filter and current native decisions.
+foreach (['semantic' => 'dense_text_v1', 'lexical' => 'bm25_text_v1', 'exact' => 'bm25_text_v1', 'phonetic' => 'phonetic_bm25_v1'] as $mode => $vector) {
+	$calls = [];
+	$modeStore = store($definition, [response([point(101, 22), point(104, 24)])], $calls);
+	$request = new RetrievalSearchRequest(collectionKey: 'xrm', query: 'Stefan Meier', mode: $mode, denseVector: [0.1, 0.2],
+		phrases: $mode === 'lexical' ? ['Stefan Meier'] : [], phoneticPhrases: $mode === 'phonetic' ? [$phrase] : [],
+		requiredTerms: ['Kontakt'], excludedTerms: ['Archiv'], phoneticText: $mode === 'phonetic' ? $phrase : '');
+	$hits = $modeStore->search($request)->getHits();
+	$body = $calls[0]['body'];
+	check(count($hits) === 1 && $hits[0]->id === '101' && $body['using'] === $vector, 'Explicit search mode leaked or selected a wrong channel: ' . $mode);
+	check(in_array($acl, $body['filter']['must'], true) && in_array(['key' => 'text', 'match' => ['text' => 'Kontakt']], $body['filter']['must'], true), 'Required term or ACL missing in ' . $mode);
+	check($body['filter']['must_not'] === [['key' => 'text', 'match' => ['text' => 'Archiv']]], 'Excluded term missing in ' . $mode);
+	if (in_array($mode, ['lexical', 'exact'], true)) check(in_array(['key' => 'text', 'match' => ['phrase' => 'Stefan Meier']], $body['filter']['must'], true), 'Normal phrase missing.');
+	if ($mode === 'phonetic') check(in_array(['key' => 'phonetic_phrase_v1', 'match' => ['phrase' => $phrase]], $body['filter']['must'], true) && $body['query']['text'] === $phrase, 'Phonetic phrase or inference input missing.');
+}
+$calls = [];
+$filterStore = store($definition, [response([point(101, 22), point(104, 24)])], $calls);
+$filtered = tool($definition, $map, $filterStore)->callTool('retrieval_search', [
+	'query' => 'Muster GmbH', 'mode' => 'lexical', 'phonetic' => 'off',
+	'filters' => [
+		['field' => 'name', 'operator' => 'phrase', 'value' => 'Muster GmbH'],
+		['field' => 'created', 'operator' => 'range', 'value' => ['gte' => '2026-12-01 00:00:00']],
+		['field' => 'changed', 'operator' => 'range', 'value' => ['lt' => '2026-12-09 00:00:00']]
+	]
+], new AgentContext());
+check(count($filtered['results']) === 1 && $filtered['channels'] === ['lexical'], 'New filter schema rejected by retrieval tool.');
+foreach ([
+	['key' => 'name', 'match' => ['phrase' => 'Muster GmbH']],
+	['key' => 'created', 'range' => ['gte' => '2026-12-01 00:00:00']],
+	['key' => 'changed', 'range' => ['lt' => '2026-12-09 00:00:00']], $acl
+] as $condition) check(in_array($condition, $calls[0]['body']['filter']['must'], true), 'New filter or native ACL not sent to Qdrant.');
+// Real materializer and automatic tool selection require the production mbstring extension.
+// Direct schema, encoder, query and access tests above also run in a minimal PHP CLI.
+if (extension_loaded('mbstring')) {
+	$materializer = new PhoneticTextMaterializer($map, $definition);
+	check($materializer->materialize('xrm', 'Stefan Meier') === $phrase, 'Materializer did not use both existing encoders.');
+	check($materializer->materialize('xrm', 'Stephan Meyer') === $phrase, 'Phonetic phrase variant did not match.');
+	foreach (['phonetic' => ['phonetic'], 'auto' => ['semantic', 'lexical', 'phonetic'], 'hybrid' => ['semantic', 'lexical', 'phonetic']] as $mode => $channels) {
+		$calls = [];
+		$modeStore = store($definition, [response([point(101, 22), point(104, 24)])], $calls);
+		$output = tool($definition, $map, $modeStore)->callTool('retrieval_search', ['query' => 'Stefan Meier', 'mode' => $mode, 'phrases' => ['Stephan Meyer']], new AgentContext());
+		check(($output['channels'] ?? null) === $channels && count($output['results']) === 1, 'Real tool materialization or ACL failed in ' . $mode);
+		if ($mode === 'phonetic') check(in_array(['key' => 'phonetic_phrase_v1', 'match' => ['phrase' => $phrase]], $calls[0]['body']['filter']['must'], true), 'Tool did not materialize phonetic phrases.');
+		else foreach ($calls[0]['body']['prefetch'] as $prefetch) check(in_array($acl, $prefetch['filter']['must'], true), 'Automatic channel omitted ACL.');
+	}
+} else {
+	echo "SKIP: materializer and automatic tool selection require mbstring.\n";
+}
 $graphCalls = [];
 $graphStore = store($definition, [response([point(103, 23), point(104, 24)])], $graphCalls);
 $graphResult = tool($definition, $map, $graphStore)->callTool('retrieval_browse', ['filters' => [['field' => 'entry_id', 'operator' => 'in', 'value' => [23, 24]]]], new AgentContext());
@@ -168,6 +250,7 @@ $calls = [];
 $store = store($definition, [response($points, 109), response($points, 109), response([point(104, 24)])], $calls);
 $agent = tool($definition, $map, $store, [$publicActive]);
 $output = $agent->callTool('retrieval_browse', ['filters' => [['field' => 'tags', 'operator' => 'in', 'value' => ['keep']]]], new AgentContext());
+check((new \Base3\MissionBay\Orchestrator\Validation\JsonSchemaValidator())->validate($output, $agent->getOutputSchemas()['retrieval_browse'])['valid'], 'Browse output contract.');
 check($output['returned'] === 4 && $output['has_more'] && $output['next_offset'] === 109, 'Browse did not preserve filtered results and page cursor.');
 check(!isset($output['results'][0]['context']['users']), 'Browse leaked ACL payload.');
 check($calls[0]['body']['filter']['must'] === [
@@ -183,7 +266,9 @@ check(in_array($acl, $calls[2]['body']['filter']['must'], true) && in_array(['ha
 
 $calls = [];
 $store = store($definition, [response([point(101, 22)]), response([point(101, 22), point(102, 22, 1), point(104, 24)])], $calls);
-$output = tool($definition, $map, $store)->callTool('retrieval_context', ['retrieval_ref' => '101'], new AgentContext());
+$contextTool = tool($definition, $map, $store);
+$output = $contextTool->callTool('retrieval_context', ['retrieval_ref' => '101'], new AgentContext());
+check((new \Base3\MissionBay\Orchestrator\Validation\JsonSchemaValidator())->validate($output, $contextTool->getOutputSchemas()['retrieval_context'])['valid'], 'Context output contract.');
 check(count($output['chunks']) === 2, 'Context did not return exactly authorized neighbors.');
 check(in_array($acl, $calls[1]['body']['filter']['must'], true), 'Neighbor lookup omitted ACL.');
 
@@ -259,19 +344,36 @@ check($calls[1]['body']['filter'] === $calls[3]['body']['filter'] && $calls[3]['
 $entries->unavailable = false;
 $users->unavailable = false;
 
-// A populated existing collection receives the new integer index and current
-// adjacency on each upsert. No collection recreation or user authorization.
+// Recreate the collection from the new definition. Subsequent upserts retain
+// point identity and ACL-independent lifecycle behavior.
 $schema = $definition->getIndexSchema('xrm');
 $actual = ['result' => ['config' => ['params' => [
 	'vectors' => [$schema['dense']['name'] => ['size' => $schema['dense']['size'], 'distance' => $schema['dense']['distance']]],
-	'sparse_vectors' => [$schema['lexical']['name'] => ['modifier' => 'idf']]
+	'sparse_vectors' => [$schema['lexical']['name'] => ['modifier' => 'idf'], $schema['phonetic']['name'] => ['modifier' => 'idf']]
 ]]]];
 $indexedFields = array_filter($definition->getPayloadSchema('xrm'), static fn(array $field): bool => $field['index'] === true);
+$calls = [];
+$createdStore = store($definition, array_fill(0, count($indexedFields) + 1, $ok), $calls);
+$createdStore->createCollection('xrm');
+check($calls[0]['body']['sparse_vectors'] === $actual['result']['config']['params']['sparse_vectors'] && $calls[0]['body']['vectors'] === $actual['result']['config']['params']['vectors'], 'Fresh collection is missing a required vector.');
+$indexes = array_values(array_filter($calls, static fn(array $call): bool => str_contains($call['url'], '/index?')));
+foreach (['text', 'name', 'phonetic_phrase_v1'] as $field) {
+	check(in_array(['field_name' => $field, 'field_schema' => ['type' => 'text'] + $payloadSchema[$field]['params']], array_column($indexes, 'body'), true), 'Fresh collection missing exact text index: ' . $field);
+}
+foreach (['created', 'changed'] as $field) check(in_array(['field_name' => $field, 'field_schema' => 'datetime'], array_column($indexes, 'body'), true), 'Fresh collection missing timestamp index.');
+$legacy = $actual;
+unset($legacy['result']['config']['params']['sparse_vectors']['phonetic_bm25_v1']);
+$calls = [];
+$legacyStore = store($definition, [['http' => 200, 'raw' => json_encode($legacy, JSON_THROW_ON_ERROR)]], $calls);
+$failed = false;
+try { $legacyStore->upsert(new RetrievalIndexItem('xrm', 0, 'Stefan Meier', 'hash', $metadata, [0.1, 0.2], ['phonetic' => $phrase, 'phonetic_phrase' => $phrase])); }
+catch (RuntimeException $e) { $failed = str_contains($e->getMessage(), 'phonetic_bm25_v1'); }
+check($failed && count($calls) === 1, 'Old schema must fail before point writes.');
 $calls = [];
 $store = store($definition, array_merge([['http' => 200, 'raw' => json_encode($actual, JSON_THROW_ON_ERROR)]], array_fill(0, count($indexedFields) + 3, $ok)), $calls);
 foreach ([0 => [23, 24], 1 => [23, 24], 2 => []] as $position => $allocs) {
 	$store->upsert(new \Base3\AssistantFoundation\Dto\RetrievalIndexItem('xrm', $position === 2 ? 0 : $position,
-		'Entry text', 'hash', array_replace($metadata, ['allocs' => $allocs]), array_fill(0, $schema['dense']['size'], 0.1)));
+		'Entry text', 'hash', array_replace($metadata, ['allocs' => $allocs]), array_fill(0, $schema['dense']['size'], 0.1), ['phonetic' => $phrase, 'phonetic_phrase' => $phrase]));
 }
 $indexes = array_values(array_filter($calls, static fn(array $call): bool => str_contains($call['url'], '/index?')));
 check(in_array(['field_name' => 'allocs', 'field_schema' => 'integer'], array_column($indexes, 'body'), true), 'Existing collection did not receive its allocation index.');
@@ -280,6 +382,10 @@ check(count($pointWrites) === 3, 'Expected every chunk to be written.');
 foreach ($pointWrites as $i => $call) {
 	check($call['body']['points'][0]['payload']['allocs'] === ($i === 2 ? [] : [23, 24]), 'Current adjacency not sent to Qdrant.');
 	check(!isset($call['body']['points'][0]['payload']['ref_uuids']), 'Old relation representation written alongside allocations.');
+	$point = $call['body']['points'][0];
+	check(array_keys($point['vector']) === ['dense_text_v1', 'bm25_text_v1', 'phonetic_bm25_v1'], 'Not all vectors written.');
+	check($point['vector']['phonetic_bm25_v1']['text'] === $phrase && $point['payload']['phonetic_phrase_v1'] === $phrase, 'Phonetic representations not written.');
+	check(json_encode($point['vector']['bm25_text_v1']['options']) === json_encode($schema['lexical']['options']) && json_encode($point['vector']['phonetic_bm25_v1']['options']) === json_encode($schema['phonetic']['options']), 'Sparse inference options lost.');
 }
 check($pointWrites[0]['body']['points'][0]['id'] === $pointWrites[2]['body']['points'][0]['id'], 'Allocation removal must replace the existing point identity.');
 

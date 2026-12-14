@@ -59,6 +59,8 @@ final class XrmEntryContentProviderTest extends TestCase {
 		self::assertTrue($source->isInventoryUnitIndexable($provider, $batch->units[0]));
 		$payload = $provider->fetchContent(self::UUID, null, 22);
 		self::assertSame('Body', $payload['content']['payload']['text']);
+		self::assertSame('2026-12-01 00:00:00', $payload['metadata']['created']);
+		self::assertSame('2026-12-07 00:00:00', $payload['metadata']['changed']);
 		self::assertSame(1, $payload['metadata']['archive']);
 		self::assertSame(0, $payload['metadata']['public']);
 		self::assertSame([9], $payload['metadata']['users']);
@@ -72,6 +74,8 @@ final class XrmEntryContentProviderTest extends TestCase {
 		);
 		$item = new RetrievalIndexItem('xrm', 0, 'Body', 'hash', ['content_uuid' => self::UUID] + $payload['metadata']);
 		$vectorPayload = $definition->buildPayload($item);
+		self::assertSame($payload['metadata']['created'], $vectorPayload['created']);
+		self::assertSame($payload['metadata']['changed'], $vectorPayload['changed']);
 		self::assertSame([9], $vectorPayload['users']);
 		self::assertArrayNotHasKey('users', $definition->projectPayload('xrm', $vectorPayload));
 		self::assertArrayNotHasKey('groups', $definition->getAgentFilterSchema('xrm'));

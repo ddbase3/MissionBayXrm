@@ -178,6 +178,8 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 				'users' => $readers['user'],
 				'groups' => $readers['group'],
 				'name' => $name,
+				'created' => $content['sysentry']['created'],
+				'changed' => $content['sysentry']['changed'],
 				'tags' => $tags,
 				'allocs' => $allocs
 			]
