@@ -19,6 +19,9 @@ use Base3\ResourceFoundation\Api\IEntityActivityService;
 use Base3\ResourceFoundation\Api\IEntityFileService;
 use Base3\ResourceFoundation\Api\IEntityStructureService;
 use Base3\ResourceFoundation\Api\IEntityTagService;
+use Base3\ResourceFoundation\Api\IEntityUserDataService;
+use Base3\CoreFoundation\Usermanager\Api\IUsermanager;
+use Base3\Memora\Query\EntryReadFields;
 
 /** Live native XRM read operations. Query execution and selection belong to Memora. */
 final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool, IOutputSchemaProvider {
@@ -37,6 +40,8 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 		private readonly IEntityFileService $files,
 		private readonly IAuthorizationService $authorization,
 		private readonly ITranslation $translation,
+		private readonly IEntityUserDataService $userData,
+		private readonly IUsermanager $users,
 		?string $id = null
 	) {
 		parent::__construct($id);
@@ -74,6 +79,7 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 			'xrm_count' => ['Count distinct readable XRM entries before pagination using the exact same query as xrm_search.', self::objectSchema(['query' => $query], [])],
 			'xrm_aggregate' => ['Aggregate readable XRM entries using the same query. group_by supports up to two scalar fields, created_month, changed_month, or one system_tag or metadata_key (count only). Typed measures require exactly one type in query.types. No model-side counting of truncated lists.', self::objectSchema($page + ['query' => $query, 'group_by' => self::listSchema($string, 2), 'operation' => ['enum' => ['count', 'sum', 'min', 'max', 'avg']], 'field' => $string], ['group_by', 'operation'])],
 			'xrm_activity' => ['Read recent native comments or activity logs of one readable entry. No write operation. has_more indicates additional records beyond the requested recent limit.', self::objectSchema(['entry_id' => $id, 'kind' => ['enum' => ['comments', 'logs']], 'limit' => $page['limit']], ['entry_id', 'kind'])],
+			'xrm_user_data_get' => ['Read personal entry data for the current authenticated native user only; requires readable entry. Optional keys select specific names. Personal data is not shared entry metadata.', self::objectSchema(['entry_id' => $id, 'keys' => self::listSchema($string, 100)], ['entry_id'])],
 			'xrm_file' => ['Read native file entry metadata, or explicitly request bounded UTF-8 text or base64 content (maximum 65536 bytes). File storage paths are never returned.', self::objectSchema(['entry_id' => $id, 'encoding' => ['enum' => ['metadata', 'text', 'base64']]], ['entry_id'])]
 		];
 		$out = [];
@@ -147,6 +153,7 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 			'xrm_count' => $wrap(['total' => $integer]),
 			'xrm_aggregate' => $wrap($page + ['items' => self::listSchema($aggregate), 'operation' => $string, 'group_by' => $strings]),
 			'xrm_activity' => $wrap(['entry_id' => $integer, 'kind' => ['enum' => ['logs', 'comments']], 'items' => self::listSchema($activity), 'limit' => $integer, 'has_more' => $boolean]),
+			'xrm_user_data_get' => $wrap(['entry_id' => $integer, 'user_data' => ['type' => 'object']]),
 			'xrm_file' => $wrap(['entry' => $record, 'encoding' => ['enum' => ['metadata', 'text', 'base64']], 'content' => $nullable, 'bytes' => ['type' => ['integer', 'null']]])
 		];
 	}
@@ -165,7 +172,8 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 						'xrm_count' => ['total' => $this->entries->countReadEntries($arguments['query'] ?? [])],
 						'xrm_aggregate' => $this->aggregate($arguments),
 						'xrm_activity' => $this->readActivity($arguments),
-						'xrm_file' => $this->readFile($arguments)
+						'xrm_file' => $this->readFile($arguments),
+						'xrm_user_data_get' => $this->readUserData($arguments)
 					};
 					return ['ok' => true] + $out;
 				} catch (\InvalidArgumentException $e) {
@@ -228,6 +236,19 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 			'text' => (string)($row[$kind === 'comments' ? 'comment' : 'action'] ?? ''), 'parent_id' => isset($row['parent_id']) ? (int)$row['parent_id'] : null
 		];
 		return ['entry_id' => $id, 'kind' => $kind, 'items' => $items, 'limit' => $limit, 'has_more' => count($rows) > $limit];
+	}
+
+	private function readUserData(array $args): array {
+		$id = $args['entry_id'];
+		$user = $this->users->getUser();
+		if (!$user || !ctype_digit((string)$user->id) || (int)$user->id <= 1) throw new \DomainException('Not readable.');
+		$actor = (int)$user->id;
+		$this->requireRead($id);
+		$data = $this->userData->getUserData($id, $actor);
+		if (isset($args['keys'])) $data = array_intersect_key($data, array_flip($args['keys']));
+		$this->requireRead($id);
+		if ((int)($this->users->getUser()?->id ?? 0) !== $actor) throw new \DomainException('Not readable.');
+		return ['entry_id' => $id, 'user_data' => EntryReadFields::redactJson((object)$data)];
 	}
 
 	private function readFile(array $args): array {
@@ -337,18 +358,10 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 		}
 		// Definitions and explicit assignments are structural data. Undescribed tags
 		// are discovered from authorized live usage, never from hidden entries.
-		$definitions = [];
+		$definitions = $this->tagCatalog->getSystemTagDefinitions();
+		foreach ($definitions as &$definition) $definition['entry_count'] = 0;
+		unset($definition);
 		$tag = static fn(string $name): array => ['tag' => $name, 'description' => null, 'modules' => [], 'scopes' => [], 'entry_count' => 0];
-		foreach ($this->tags->getTags() as $row) $definitions[$row['tag']] = array_replace($tag((string)$row['tag']), ['description' => (string)($row['description'] ?? '')]);
-		foreach ($moduleTags as $module => $names) foreach ($names as $name) {
-			$definitions[$name] ??= $tag($name);
-			$definitions[$name]['modules'][] = (string)$module;
-		}
-		foreach ($this->tagCatalog->getTagScopeAssignments() as $row) {
-			$name = (string)$row['tag'];
-			$definitions[$name] ??= $tag($name);
-			$definitions[$name]['scopes'][] = (string)$row['scope'];
-		}
 		$offset = 0;
 		do {
 			$page = $this->entries->aggregateReadEntries($criteria, ['system_tag'], 'count', null, 100, $offset);

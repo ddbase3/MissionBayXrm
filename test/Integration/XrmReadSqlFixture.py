@@ -5,7 +5,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-db = sqlite3.connect(':memory:')
+db = sqlite3.connect(':memory:', isolation_level=None)
 db.row_factory = sqlite3.Row
 db.create_function('UTF8CHAR', -1, lambda *x: bytes(x).decode())
 db.create_function('LOCATE', 2, lambda x, y: (str(y).casefold().find(str(x).casefold()) + 1) if y is not None else None)
@@ -27,8 +27,18 @@ def json_type(value):
 db.create_function('JSON_TYPE', 1, json_type)
 for path in (Path(__file__).resolve().parents[3] / 'Memora/local/Schema').glob('*.json'):
 	schema = json.loads(path.read_text()); fields = schema['fields']
-	cols = ','.join('`'+f['name']+'` '+{'integer':'INTEGER','boolean':'INTEGER','float':'REAL','double':'REAL','decimal':'REAL','binary':'BLOB'}.get(f['type'],'TEXT') for f in fields)
+	if schema['name'] == 'base3system_sysallocview': continue
+	cols = ','.join('`'+f['name']+'` '+('INTEGER PRIMARY KEY' if f['name']=='id' and f['type']=='integer' else {'integer':'INTEGER','boolean':'INTEGER','float':'REAL','double':'REAL','decimal':'REAL','binary':'BLOB'}.get(f['type'],'TEXT')) for f in fields)
+	field_names = {f['name'] for f in fields}
+	if 'entry_id' in field_names and schema['name'] != 'base3system_sysentry':
+		cols += ', FOREIGN KEY(entry_id) REFERENCES base3system_sysentry(id) ON DELETE CASCADE'
+	if schema['name'].startswith('base3system_entry'):
+		cols += ', FOREIGN KEY(id) REFERENCES base3system_sysentry(id) ON DELETE CASCADE'
+	if schema['name'] == 'base3system_sysalloc':
+		cols += ', UNIQUE(entry_id_1,entry_id_2), FOREIGN KEY(entry_id_1) REFERENCES base3system_sysentry(id) ON DELETE CASCADE, FOREIGN KEY(entry_id_2) REFERENCES base3system_sysentry(id) ON DELETE CASCADE'
 	db.execute('CREATE TABLE `'+schema['name']+'`('+cols+')')
+db.execute('CREATE VIEW base3system_sysallocview AS SELECT id, entry_id_1 AS entry_id, entry_id_2 AS peer_id FROM base3system_sysalloc UNION ALL SELECT id, entry_id_2 AS entry_id, entry_id_1 AS peer_id FROM base3system_sysalloc')
+db.execute('PRAGMA foreign_keys=ON')
 def add(table, **fields):
 	db.execute('INSERT INTO base3system_'+table+'('+','.join('`'+k+'`' for k in fields)+') VALUES('+','.join('?' for _ in fields)+')', tuple(fields.values()))
 for i,t in [(1,''),(2,'contact'),(3,'project'),(4,'file'),(5,'tag'),(6,'account')]:
@@ -53,7 +63,7 @@ add('sysmodule',module='dancephotographydancer',type_id=2,single=1,description='
 add('sysmodule',module='dancephotographyshooting',type_id=3,single=1,description='Shooting')
 for module,tag in [('dancephotographydancer','dancephotography'),('dancephotographydancer','dancephotographydancer'),('dancephotographyshooting','dancephotography'),('dancephotographyshooting','dancephotographyproject')]: add('sysmoduletag',module=module,tag=tag)
 for i,(a,b) in enumerate([(22,23),(23,24),(22,25),(22,28),(22,27),(27,30),(23,26),(22,26)]):
-	add('sysallocview',id=i,entry_id=a,peer_id=b); add('sysallocview',id=i,entry_id=b,peer_id=a)
+	add('sysalloc',id=i,entry_id_1=min(a,b),entry_id_2=max(a,b))
 add('sysmetadata',entry_id=23,name='rating',data='5'); add('sysmetadata',entry_id=23,name='settings',data='{"score":7,"token":"secret"}')
 add('sysmetadata',entry_id=29,name='accesstoken',data='"secret"'); add('sysmetadata',entry_id=25,name='hiddenkey',data='1')
 add('syscomment',id=1,entry_id=23,user_id=42,comment='Fixture comment',datetime='2026-02-01 00:00:00')
@@ -72,13 +82,19 @@ for line in sys.stdin:
 				if i==1000: add('entrycontact',id=i,firstname='Synthetic',lastname='Source')
 				else:
 					add('entryaddress',id=i,name='Location '+str(i),country='de' if i%2 else 'bg',description='x'*6000)
-					add('sysallocview',id=i,entry_id=1000,peer_id=i)
-					add('sysallocview',id=i,entry_id=i,peer_id=1000)
+					add('sysalloc',id=i,entry_id_1=1000,entry_id_2=i)
 			rows=[]
 		else:
 			sql=req['sql']
 			sql=re.sub(r'CAST\(CHAR\(([^)]*)\) AS CHAR CHARACTER SET UTF8MB4\)',r'UTF8CHAR(\1)',sql)
 			sql=sql.replace(' AS CHAR CHARACTER SET UTF8MB4',' AS TEXT')
-			rows=[{k:({'blob':v.hex()} if isinstance(v,bytes) else v) for k,v in dict(r).items()} for r in db.execute(sql)]
-		print(json.dumps({'rows':rows}),flush=True)
+			sql=re.sub(r' FOR UPDATE\s*$', '', sql)
+			sql=sql.replace('INSERT IGNORE INTO','INSERT OR IGNORE INTO')
+			# Decode MySQL escaped string literals for SQLite while preserving quoted text.
+			sql=re.sub(r"'(?:[^'\\]|\\.|'')*'", lambda m: "'"+re.sub(r"\\([\\'\"0nrZ])",lambda x:{"'":"''",'\\':'\\','n':'\n','r':'\r','0':'\x00','Z':'\x1a','"':'"'}[x[1]],m[0][1:-1])+"'",sql)
+			cursor=db.execute(sql)
+			rows=[{k:({'blob':v.hex()} if isinstance(v,bytes) else v) for k,v in dict(r).items()} for r in cursor]
+			print(json.dumps({'rows':rows,'affected':max(0,cursor.rowcount),'insert_id':cursor.lastrowid}),flush=True)
+			continue
+		print(json.dumps({'rows':rows,'affected':0,'insert_id':0}),flush=True)
 	except Exception as e: print(json.dumps({'error':str(e)}),flush=True)

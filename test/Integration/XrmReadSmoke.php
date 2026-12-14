@@ -15,64 +15,7 @@ use Base3\MissionBayXrm\Test\Integration\EmbeddingRefreshTestClassMap;
 use Base3\ResourceFoundation\Api\IFileStorage;
 use Base3\ResourceFoundation\Dto\{QueryResult, TableMetadata};
 
-$root = dirname(__DIR__, 4);
-if (!defined('DIR_PLUGIN')) define('DIR_PLUGIN', $root . '/plugin/');
-if (!defined('DIR_TMP')) define('DIR_TMP', sys_get_temp_dir() . '/');
-require_once $root . '/bootstrap/Autoloader.php';
-Base3\Bootstrap\Autoloader::register();
-
-final class XrmReadSqlFixture implements IMemoraQueryService {
-	private $process;
-	private array $pipes = [];
-	private MemoraQuerySchemaProvider $schema;
-	public array $compiledSql = [];
-	public function __construct() {
-		$this->schema = new MemoraQuerySchemaProvider();
-		$this->process = proc_open(['python3', __DIR__ . '/XrmReadSqlFixture.py'], [0 => ['pipe','r'], 1 => ['pipe','w'], 2 => STDERR], $this->pipes);
-	}
-	public function __destruct() { fclose($this->pipes[0]); fclose($this->pipes[1]); proc_close($this->process); }
-	public function request(array $request): array {
-		fwrite($this->pipes[0], json_encode($request, JSON_THROW_ON_ERROR) . "\n");
-		$result = json_decode(fgets($this->pipes[1]), true, 512, JSON_THROW_ON_ERROR);
-		if (isset($result['error'])) throw new RuntimeException($result['error'] . "\n" . ($request['sql'] ?? ''));
-		return array_map(static fn(array $row): array => array_map(static fn($v) => is_array($v) && isset($v['blob']) ? hex2bin($v['blob']) : $v, $row), $result['rows']);
-	}
-	public function executeQuery(array $queryJson): QueryResult {
-		$sql = (new MysqlReportQueryCompiler($this->schema))->compile($queryJson)->sql;
-		$this->compiledSql[] = $sql;
-		return new QueryResult([], $this->request(['sql' => $sql]));
-	}
-	public function listTables(): array { return $this->schema->getSchema(); }
-	public function getTable(string $tableName): ?TableMetadata { return $this->schema->getTable($tableName); }
-	public function listDomains(): array { return []; }
-	public function listCategories(): array { return []; }
-	public function listTags(): array { return []; }
-}
-final class XrmReadFileFixture implements IFileStorage {
-	public function list(string $path = ''): array { return []; }
-	public function read(string $path): string { return 'hello'; }
-	public function write(string $path, string $content): bool { throw new LogicException('No writes'); }
-	public function copy(string $source, string $target): bool { throw new LogicException('No writes'); }
-	public function move(string $source, string $target): bool { throw new LogicException('No writes'); }
-	public function delete(string $path): bool { throw new LogicException('No writes'); }
-	public function mkdir(string $path): bool { throw new LogicException('No writes'); }
-	public function rmdir(string $path): bool { throw new LogicException('No writes'); }
-	public function exists(string $path): bool { return true; }
-	public function stat(string $path): ?array { return ['size' => 5]; }
-}
-$q = new XrmReadSqlFixture();
-$users = new \Base3\MissionBayXrm\Test\Integration\RetrievalReadAccessTestUsermanager();
-$users->groupIds = [3];
-$roles = new \Base3\Memora\Service\MemoraRoleResolver($q,$users);
-$no = new NoAuthorizationService();
-$access = new AccessExtension($users, $roles, $no);
-$map = new EmbeddingRefreshTestClassMap(new ServiceLocator());
-$map->instances[IMemoraQueryExtension::class] = [new BaseFieldsExtension(), new FilterByEntryExtension(), new FilterByTypeExtension(), new FilterByModuleExtension($q), new FilterByTagExtension(), new FilterByAllocExtension(), new FilterByArchiveExtension(), new FilterBySpecialSearchExtension($users,$access), new FilterByCustomSqlExtension(), $access, new LoadNameExtension($users,$q), new LoadTypeExtension(), new LoadAccessExtension($users,$roles,$no), new LoadDataExtension($q), new LoadMetadataExtension($q), new LoadTagsExtension($q), new DefaultGroupingExtension(), new OrderExtension(), new LimitExtension()];
-$structure = new MemoraStructureService($q);
-$entries = new MemoraEntityDataService($q,$map,new MemoraProfileService($q,$users),new EventManager(),$structure);
-$tags = new MemoraTagService($q,$entries);
-$auth = new MemoraResourceAuthorizationService($entries);
-$tool = new XrmReadAgentTool($entries,$structure,$structure,$tags,$tags,new MemoraActivityService($q,$users),new MemoraEntityFileService($entries,new XrmReadFileFixture()),$auth,new \Base3\Core\Translation\NoTranslation\NoTranslation());
+require __DIR__ . '/XrmSqlFixture.php';
 $validator = new JsonSchemaValidator();
 $schemas = $tool->getOutputSchemas();
 $n = 0;
@@ -88,7 +31,7 @@ foreach ($tool->getToolDefinitions() as $def) {
 	$name=$def['function']['name'];
 	expect($validator->isProgramSchema($def['function']['parameters']) && $validator->isProgramSchema($schemas[$name]), 'Program schema: '.$name);
 }
-expect(count(callRead('xrm_help',[])['functions'])===9,'Help lists all operations');
+expect(count(callRead('xrm_help',[])['functions'])===10,'Help lists all operations');
 expect(callRead('xrm_count',[])['total']===7,'Count readable native entries only');
 expect(array_column(callRead('xrm_search',['query'=>['modules'=>['dancephotographydancer']]])['items'],'entry_id')===[22],'Native module match');
 $record=callRead('xrm_get',['entry_ids'=>[22,23,25,29]])['items'];
@@ -143,7 +86,7 @@ $retrieval->init(['embedding'=>[$embedding],'vectorstore'=>[$store]],new AgentCo
 $contracts = new \Base3\MissionBay\Orchestrator\Service\AgentToolContractValidationService();
 $names = [...array_keys($schemas), ...array_keys($retrieval->getOutputSchemas())];
 $tools = [$tool,$retrieval];
-expect(count($contracts->getProgramContracts($names,$tools))===13,'Both tools expose all thirteen program contracts');
+expect(count($contracts->getProgramContracts($names,$tools))===14,'Both tools expose all fourteen program contracts');
 $help = $retrieval->callTool('retrieval_filter_help',[],new AgentContext());
 expect($validator->validate($help,$retrieval->getOutputSchemas()['retrieval_filter_help'])['valid'],'Retrieval help output');
 $program = (new \Base3\MissionBay\Orchestrator\Program\ToolProgramParser())->parse(<<<'JS'

@@ -167,6 +167,7 @@ Local regression: `php plugin/MissionBayXrm/test/Integration/RetrievalReadAccess
 | `xrm_aggregate` | Group page `items` (`group`, `entry_count`, `value`), `operation`, `group_by`, pagination |
 | `xrm_activity` | `entry_id`, `kind`, `items`, `limit`, `has_more` |
 | `xrm_file` | `entry`, `encoding`, `content`, `bytes` |
+| `xrm_user_data_get` | `entry_id`, `user_data` for the current native user |
 
 All nine functions provide explicit program input/output schemas. Errors return `ok: false`, `error_code` and `error`; successful empty results remain distinguishable from failure. Entry pages always include `entry_id`, `entry_uuid` and `type` per item. The existing section-selection parameter `include` retains the full record shape: `name`, `archive`, `dellock`, `created`, `changed`, `etag`, `data`, `metadata`, `system_tags`, `access`, with unrequested sections set to null. Alternatively, `xrm_search`, `xrm_get` and `xrm_relations` accept `fields` for an exact compact projection. Do not combine `fields` and `include`. With `fields: []` only the three identity fields are returned. `fields: ["name", "data.country", "metadata.rating"]` additionally returns the name and objects with those selected keys; requested keys absent on a row are null. Whole `data`/`metadata` sections may also be selected, but not together with individual keys of that section. The output schemas distinguish required identity fields from optional projected fields. Dynamic data and metadata are objects or null; discover the permitted keys and their types in `xrm_catalog`. Read `xrm_help` (optionally with `function`) for the current machine-readable contracts and `xrm_catalog` for the installed types, fields, modules, scopes, system tag meanings, metadata keys, relation counts and separate tag entries. No installation-specific aliases are fixed in the implementation. For example, the supplied installation defines `dancephotographydancer` as contact plus its required system tags, and `dancephotographyshooting` as project plus its required system tags. These are sample module names, not built-in assumptions.
 
@@ -240,3 +241,52 @@ php plugin/Memora/test/Service/MemoraSearchIndexSmoke.php
 ```
 
 The first integration test uses production Memora extensions and the DataHawk compiler against a synthetic SQLite fixture translating MySQL-specific functions, plus a mocked Qdrant transport and the actual program parser/interpreter. It checks query composition, dynamic catalog, metadata, native access, archive states, paths, count, grouping, files and bidirectional identity chaining. The second checks retrieval query construction and its output contracts. The updated native fixture also checks the previous `getEntries()` options and result shapes, inventory visibility, mixed projection schemas, and a 295-neighbor `while` program. The existing MissionBay `ProgramToolLoopTest` exercises loop control, cancellation, instruction limits and approval/resume. The native SQL regression `plugin/Memora/test/Search/SearchCollationRegression.sql` can be executed in a test MySQL/MariaDB session. The SQLite fixture verifies the generated SQL shape, not native collation semantics. These local checks do not establish native MySQL/MariaDB compatibility, Qdrant ranking, LLM program generation, staging/live performance or deployment-level revocation. Test representative data and authorization withdrawal on the real installation before enabling broad use.
+
+## Guarded native XRM write tool
+
+`xrmwriteagenttool` is a separately configurable tool resource, in addition to the existing read resource. Configure a component preset with capability `tool`, no docks and no extra resource settings, and attach it through the existing MissionBay agent tool configuration. A configured namespace such as `xrm_write` exposes names such as `xrm_write__xrm_create`. Keep the existing `program-tool-loop` orchestrator and its approval handling. Discover actual configured names through the existing function search; do not introduce a new approval path or executor. The new read function `xrm_user_data_get` returns the current user's personal entry data for one readable entry, optionally selected by keys. It does not expose another user's data.
+
+| Write function | Purpose |
+| --- | --- |
+| `xrm_write_help` | Read-only help, function contracts and writable native fields by type or module |
+| `xrm_create` | Create one entry of an existing type/module, with known tags, metadata and connections |
+| `xrm_update` | Update typed fields, name, existing module classification, tags, metadata, connections, archive state and delete lock |
+| `xrm_delete` | Permanently delete one native entry (file entries include native file deletion) |
+| `xrm_comment_add` | Add a comment or reply as the current native actor |
+| `xrm_comment_update` | Update a comment belonging to an editable entry |
+| `xrm_comment_delete` | Delete a comment without replies |
+| `xrm_file_create` | Create a native file and entry from text or strict base64 |
+| `xrm_file_replace` | Replace file content and optionally name, filename or description |
+| `xrm_user_data_update` | Set/remove the current user's personal entry data |
+| `xrm_entry_grant_set` | Set/revoke one direct native user/group grant using existing native administration |
+
+All ten mutation functions declare `mutation`, `requiresApproval`, and `commitGuardRequired`. Their successful output contains `ok`, `operation`, `outcome` and `entry` (`entry_id`, `entry_uuid`, `type`, `name`); comment operations additionally return `comment_id`. Outcomes are `created`, `updated`, `unchanged` or `deleted`, depending on the operation. Invalid requests, denial, stale approval and execution failures use the established tool/guard error status, not a fabricated successful output. Check both `status` and `output.ok`. Do not retry an uncertain commit blindly. The current native actor and approved change are checked again inside the native transaction, against the concrete native state captured in the existing commit snapshot. There is no new persistent revision or approval store. ETag handling is unchanged.
+
+Use the existing read catalog to identify registered modules, structural tags and types. The existing native module resolver adds required tags. `xrm_update.changes` supports `data.set`/`unset`, `system_tags.add`/`remove` or `replace`, `metadata.set`/`remove` or `replace`, and `relations.add`/`remove` or `replace`; `modules` adds required structural tags and does not change module definitions. Omitted areas remain unchanged. Remove actual tags explicitly and review the resulting module memberships. Unknown structural tags are rejected; entry type `tag` remains an ordinary native content type. Replacement of relations is rejected if the full existing set cannot be inspected under native rights. No arbitrary credentials, server paths, identity fields, schema changes, group administration or structure editing are offered. `dellock:true` activates the existing native edit/delete lock; the tool cannot bypass that lock to remove it. Direct grants require native administration rights; the last owner cannot be removed. Comments require native entry edit permission; reply parents must be in the same entry and cannot be deleted before their replies. File data must be nonempty and at most 65,536 decoded bytes. Replacement invalidates the previous inline text/preview. File rollback covers ordinary exceptions, not process crashes or uncertain commits.
+
+Example with the existing configured tool namespace (adapt to discovered names). Each mutation requires its own existing approval; no program-wide database transaction is implied:
+
+```javascript
+let c = tools.xrm_write__xrm_create({type:"project",name:"Fixture project"});
+if (c.status !== "success" || !c.output.ok) { return null; }
+let id = c.output.entry.entry_id;
+let u = tools.xrm_write__xrm_update({entry_id:id,changes:{archive:true}});
+if (u.status !== "success" || !u.output.ok) { return null; }
+return id;
+```
+
+This sequence was executed with the actual program parser/interpreter and configured mutation guard in the local fixture. Approvals were simulated through the existing guard, not a live approval UI. A refused later call does not roll back earlier committed calls. Each approved write delegates to Memora; post-commit entry-change events remain the source of the existing embedding refresh and index maintenance. Do not reset the embedding queue, Seen state or Qdrant collection. Live embedding reconciliation is not part of this fixture.
+
+### Write patch deployment and rollback
+
+Install the complete DataHawk, Memora and MissionBayXrm patch together, on the accepted native-read/optimization baseline. Complete or cancel affected paused programs, briefly stop affected workers and prevent concurrent requests during file replacement. Back up the existing three plugin directories before extraction, including local changes. Refresh the classmap by the existing mechanism if required. No database migration or trigger is included. Do not enable the resource on an agent until the real native writes, denied permissions, approval/resume, conflict handling and representative consuming applications have been checked. The optional rollback script `rollback-xrm-write.sh BACKUP_ROOT` restores only files changed by this patch from a pre-install backup with `plugin/DataHawk`, `plugin/Memora`, `plugin/MissionBayXrm`, and removes newly added files if they did not exist in that backup. Stop affected programs/workers and detach the write preset before rollback. It does not reverse committed user changes, remove native records, or delete embeddings. Rollback is a source rollback to the actual backup, not a database undo operation.
+
+Local verification from the installation root:
+
+```sh
+php plugin/MissionBayXrm/test/Integration/XrmWriteSmoke.php
+php plugin/MissionBayXrm/test/Integration/XrmReadSmoke.php
+php plugin/MissionBayXrm/test/Integration/RetrievalReadAccessSmoke.php
+```
+
+The write fixture includes native CRUD, relation and tag changes, comments, personal data, grants, file writes, ordinary rollback, denial, changed-state rejection, and execution through the actual commit guard. The SQLite fixture translates MySQL-specific SQL; `FOR UPDATE` is compiled and recorded but SQLite does not exercise MySQL row locks. The production database schema, concurrency/isolation, storage failure recovery, configured approval UI, live event consumers and operational revocation remain deployment checks. No change to MissionBay, AssistantFoundation, AssistantRuntime, ETag management, structure tools or pseudonymization is included.

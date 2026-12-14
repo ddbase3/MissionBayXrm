@@ -98,7 +98,7 @@ $entries->rows = [
 ];
 $authorization = new AuthorizationMultiplexer('base3', [
 	'base3' => new Base3SystemAuthorizationService($users),
-	'xrm' => new MemoraResourceAuthorizationService($entries)
+	'xrm' => new MemoraResourceAuthorizationService($entries,$users)
 ]);
 $container->set(DefaultRetrievalCollectionDefinition::class, $base, IContainer::SHARED);
 $container->set(IMemoraRoleResolver::class, $roles, IContainer::SHARED);

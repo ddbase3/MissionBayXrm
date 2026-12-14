@@ -24,6 +24,9 @@ final class EmbeddingRefreshTestNativeQuery implements IMemoraQueryService {
 	public int $commits = 0;
 	public ?\Closure $afterRead = null;
 	public ?\Closure $applyTransaction = null;
+	public function runInTransaction(callable $operation): mixed { return $operation(); }
+	public function afterCommit(callable $operation): void { $operation(); }
+	public function afterRollback(callable $operation): void { throw new \LogicException('External rollback is not modeled by this inventory fixture.'); }
 	public function listTables(): array { return []; }
 	public function getTable(string $tableName): ?TableMetadata { return null; }
 	public function listDomains(): array { return []; }
@@ -108,7 +111,7 @@ final class EmbeddingRefreshTestNativeQuery implements IMemoraQueryService {
 		return match ($where['operator']) {
 			'=' => $value == $params[1],
 			'!=' => $value != $params[1],
-			'IN' => in_array($value, $params[1], true),
+			'IN' => in_array($value, is_array($params[1]) ? $params[1] : array_slice($params,1), true),
 			'>' => $value > $params[1],
 			default => throw new \LogicException('Unexpected native fixture predicate: ' . $where['operator'])
 		};
