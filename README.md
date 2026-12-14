@@ -290,3 +290,70 @@ php plugin/MissionBayXrm/test/Integration/RetrievalReadAccessSmoke.php
 ```
 
 The write fixture includes native CRUD, relation and tag changes, comments, personal data, grants, file writes, ordinary rollback, denial, changed-state rejection, and execution through the actual commit guard. The SQLite fixture translates MySQL-specific SQL; `FOR UPDATE` is compiled and recorded but SQLite does not exercise MySQL row locks. The production database schema, concurrency/isolation, storage failure recovery, configured approval UI, live event consumers and operational revocation remain deployment checks. No change to MissionBay, AssistantFoundation, AssistantRuntime, ETag management, structure tools or pseudonymization is included.
+
+## Native XRM structure resource
+
+`xrmstructureagenttool` is the optional `XrmStructureAgentTool` resource for the existing configured tool mechanism. Configure capability `tool`, an empty resource configuration, no docks, and the optional namespace `xrm_structure`. Attach it separately from `xrmreadagenttool`, `xrmwriteagenttool` and retrieval. The existing native `base3` `system/admin` authorization decision and verified user identity are required for all sixteen functions, including diagnosis and impact. No new administrator role, grant scheme or tool orchestrator is needed. The existing catalogue search/selection, Program Tool Loop, approval, resume and mutation commit guard are reused. Existing user and credential operation permissions for legacy structure microservices are not altered.
+
+| Function | Native behavior |
+| --- | --- |
+| `xrm_structure_help` | Functions, native language IDs, prepared type schema candidates; optional `function` retrieves one detailed contract. |
+| `xrm_structure_check` | Bounded diagnostic findings (`area`, `scope`, `include_overlap`, `limit`, `offset`). |
+| `xrm_structure_impact` | Exact one-operation preview with `operation` and `arguments`; no write. |
+| `xrm_scope_create` | `scope`, `description`, optional `modules`, `system_tags`. |
+| `xrm_scope_update` | `scope`, `changes` containing description and module/tag deltas. |
+| `xrm_scope_delete` | Remove the scope definition and its assignments. |
+| `xrm_module_create` | `module`, existing `type`, `description`, `system_tags_all`, optional `single`, `scopes`. |
+| `xrm_module_update` | `module`, `changes` containing type, description, single and required-tag/scope deltas. |
+| `xrm_module_delete` | Remove the module definition and assignments, not entry contents. |
+| `xrm_system_tag_create` | `tag`, `description`, optional `scopes`; no module requirement or actual entry tag is added. |
+| `xrm_system_tag_update` | `tag`, `changes` containing description and scope deltas. Existing usage-only tags may be described. |
+| `xrm_system_tag_delete` | Remove unused tag definition and scope assignments; reject entry or module usage. |
+| `xrm_type_create` | `type`, `dbtable`, `primary` (id); matching installed, empty native payload and registered schema only. |
+| `xrm_type_update` | `type`, `changes` containing the corrected `dbtable`/`primary`, only for unused mappings. |
+| `xrm_type_describe` | `type`, `descriptions` with native `lang_id`, `name`, `description`, optional `remove_lang_ids`. |
+| `xrm_type_delete` | Deregister unused type, never drop payload table. |
+
+Use the existing Read Tool `xrm_catalog` to discover current native names and definitions. Assignment deltas accept `add` and/or `remove`, or explicit `replace`. Omitted values remain untouched. Lists are bounded to 100 input identifiers/descriptions; no automatic renames, schema file changes, arbitrary SQL, DDL, new metadata/relationship models, credential or role changes. The type preparation probe verifies registered columns and empty table, not full physical DDL compatibility. Native prepared schemas must be installed through the existing development and migration process.
+
+A module matches its native type and every required system tag. Additional entry status tags are permitted. For example, a shooting can have exactly its two existing module requirements plus independent editing or delivery status tags; do not make those additional tags mandatory unless specifically requested. To define a new status tag, call `xrm_system_tag_create`, optionally assign it to the relevant scope, then use the existing `xrm_update` for actual entries. To describe an existing tag without a description, use `xrm_system_tag_update`. No installation-specific tags or modules are hardcoded.
+
+All thirteen mutations are guarded. Reviews show the concrete before/after definition and aggregate impact, including native usage and dependency blockers. The native commit rechecks authority, exact approved state and membership fingerprint in the existing transaction. A successful result contains `ok`, `operation`, `kind`, `identifier`, `outcome`, `definition` (null on deletion) and `impact`. Diagnostic and impact output schemas are explicit. Administrative counts include private/archived records but do not disclose their identities or content, and do not grant ordinary entry-read access. Usage-only tag findings count names without revealing hidden-only names. External application dependencies cannot be completely discovered, so check existing external consumers before deleting or changing classification. Module overlap analysis is optional and can be costly. The `single` flag retains existing semantics, without a new count restriction.
+
+Example of dependent structure and entry operations in the existing Program Tool Loop (use unused names in an isolated test installation; each mutation has its own existing approval):
+
+```javascript
+let s = tools.xrm_structure__xrm_scope_create({scope:"fixture_scope",description:"Test scope"});
+if (s.status !== "success" || !s.output.ok) { return null; }
+let t = tools.xrm_structure__xrm_system_tag_create({tag:"fixture_tag",description:"Test classification",scopes:[s.output.identifier]});
+if (t.status !== "success" || !t.output.ok) { return null; }
+let m = tools.xrm_structure__xrm_module_create({module:"fixture_module",type:"project",description:"Test project",system_tags_all:[t.output.identifier],scopes:[s.output.identifier]});
+if (m.status !== "success" || !m.output.ok) { return null; }
+let e = tools.xrm_write__xrm_create({module:m.output.identifier,name:"Test entry"});
+if (e.status !== "success" || !e.output.ok) { return null; }
+return e.output.entry.entry_id;
+```
+
+Prepare each dependent operation only after its predecessor commits. Program execution is not one database transaction; earlier commits remain if later approval is refused. No new MissionBay runtime, embedding scheduler, vector collection or migration is introduced. Structure changes alone do not modify indexed entry content; existing actual entry changes retain the existing asynchronous refresh path.
+
+### Structure patch acceptance and deployment
+
+This patch is based on the supplied XRM source plus the accepted retrieval, read, optimization and write patches, not a live Git checkout. Install all affected DataHawk, Memora and MissionBayXrm files together in a backed-up test/staging installation. Stop affected programs, workers and concurrent requests during source replacement; refresh the existing classmap if needed. No SQL DDL, trigger, ETag change or reindex is needed. The added schema file describes the existing `syslang` table. Keep the optional structure resource detached until checks pass. Use the existing native administrator account and only synthetic test definitions/entries for the initial approval and conflict tests.
+
+```sh
+php plugin/MissionBayXrm/test/Integration/XrmStructureSmoke.php
+php plugin/MissionBayXrm/test/Integration/XrmWriteSmoke.php
+php plugin/MissionBayXrm/test/Integration/XrmReadSmoke.php
+php plugin/MissionBayXrm/test/Integration/RetrievalReadAccessSmoke.php
+```
+
+The local shared SQL fixture compiles and executes the real native query/service path and uses the existing configured tools, guard, and interpreter. SQLite substitutes for the database and does not enforce MySQL/InnoDB locking or production collations. The DI test uses actual Memora plugin wiring and the existing eager authorization multiplexer with a controlled native decision. The existing microservice forwarding methods are exercised directly, not the live HMAC transport. The local test does not establish live approval UI behavior, production schema constraints, actual actor revocation through the host, or concurrent capacity.
+
+Before enabling on the production agent, verify on a native InnoDB staging copy:
+
+1. Confirm existing definitions and consumers, including the language table, actual table constraints, and whether direct Core `IXrm`/SQL writers are still used. Those writers do not participate in the Memora transaction boundary; do not enable concurrent structure mutations with them without an agreed native integration. No change to those legacy paths is included.
+2. Compare representative simultaneous ordinary create/update/delete requests against the accepted baseline, including legacy authorized Memora microservices. While independent writes are active, perform impact and structure commits and observe completion, lock waits, deadlocks, throughput and latency. Verify native locking queries participate in the same InnoDB transaction and no native work becomes partially committed. Large catalogue impact scans take exclusive locks briefly and can block writers; actual acceptable contention is a deployment decision.
+3. Prepare a module change, then change its existing tags or matching entries in another authorized request before confirmation; including a swap with unchanged counts. Verify old approval fails, native data is unchanged by the rejected operation, and a fresh approval works. Also prepare entry creation, change the module requirements, then confirm the old creation and verify rejection. Exercise simultaneous native writer and structure mutation with real independent connections, both orderings. Repeat permission revocation before commit. Verify entry reads do not gain additional access.
+4. Exercise scope, module, tag and prepared type operations, independent status tags, full rollback on failed assignments and the actual approval UI. Check ordinary native and remote clients on the new source. If tests fail, restore the accepted source backup; do not add fallback lock or authorization paths.
+
+Use `sh rollback-xrm-structure.sh BACKUP_ROOT` from the XRM root for source rollback after detaching the preset and stopping affected programs/workers. The backup must contain the three plugin directories as `plugin/DataHawk`, `plugin/Memora`, `plugin/MissionBayXrm`. The script validates all replaced-file backups before restoring, restores new paths that already existed in the actual backup, and removes only paths introduced by this patch if absent in the backup. It does not undo committed structure or entry changes, remove native records, or erase embeddings. An actual source and runtime rollback on the deployed installation still requires verification.

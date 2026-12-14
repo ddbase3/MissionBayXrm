@@ -106,8 +106,18 @@ $no = new NoAuthorizationService();
 $access = new AccessExtension($users, $roles, $no);
 $map = new EmbeddingRefreshTestClassMap(new ServiceLocator());
 $map->instances[IMemoraQueryExtension::class] = [new BaseFieldsExtension(), new FilterByEntryExtension(), new FilterByTypeExtension(), new FilterByModuleExtension($q), new FilterByTagExtension(), new FilterByAllocExtension(), new FilterByArchiveExtension(), new FilterBySpecialSearchExtension($users,$access), new FilterByCustomSqlExtension(), $access, new LoadNameExtension($users,$q), new LoadTypeExtension(), new LoadAccessExtension($users,$roles,$no), new LoadDataExtension($q), new \Base3\Memora\Extension\LoadAllocsExtension(), new LoadMetadataExtension($q), new LoadTagsExtension($q), new DefaultGroupingExtension(), new OrderExtension(), new LimitExtension()];
+$structureAuthority = new class implements \Base3\CoreFoundation\Authorization\Api\IAuthorizationService {
+	public bool $allow = false;
+	public function getDefaultAuthority(): string { return 'base3'; }
+	public function decide(\Base3\CoreFoundation\Authorization\Dto\AuthorizationRequest $request): \Base3\CoreFoundation\Authorization\Dto\AuthorizationDecision {
+		return $this->allow && $request->authority === 'base3' && $request->permission->scope === 'system' && $request->permission->permission === 'admin'
+			? \Base3\CoreFoundation\Authorization\Dto\AuthorizationDecision::allow('fixture') : \Base3\CoreFoundation\Authorization\Dto\AuthorizationDecision::deny('fixture');
+	}
+	public function decideMany(array $requests): array { return array_map(fn($request) => $this->decide($request), $requests); }
+};
 $structure = new MemoraStructureService($q);
+$structureAdmin = new \Base3\Memora\Service\MemoraStructureAdministrationService($q,$structure,$structureAuthority,$users);
 $entries = new MemoraEntityDataService($q,$map,new MemoraProfileService($q,$users),$events = new EventManager(),$structure);
-$tags = new MemoraTagService($q,$entries);
+$tags = new MemoraTagService($q,$entries,$structure);
 $auth = new MemoraResourceAuthorizationService($entries,$users);
 $tool = new XrmReadAgentTool($entries,$structure,$structure,$tags,$tags,new MemoraActivityService($q,$users,$entries,$auth),new MemoraEntityFileService($entries,$storage = new XrmReadFileFixture(),$q),$auth,new \Base3\Core\Translation\NoTranslation\NoTranslation(),new \Base3\Memora\Service\MemoraUserDataService($q,$users,$entries),$users);

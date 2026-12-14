@@ -34,6 +34,9 @@ for path in (Path(__file__).resolve().parents[3] / 'Memora/local/Schema').glob('
 		cols += ', FOREIGN KEY(entry_id) REFERENCES base3system_sysentry(id) ON DELETE CASCADE'
 	if schema['name'].startswith('base3system_entry'):
 		cols += ', FOREIGN KEY(id) REFERENCES base3system_sysentry(id) ON DELETE CASCADE'
+	unique = {'systype': 'alias', 'sysmodule': 'module', 'sysscope': 'scope', 'systagdesc': 'tag', 'sysmoduletag': 'module,tag', 'sysscopemodule': 'scope,module', 'systagscope': 'tag,scope', 'systypedesc': 'type_id,lang_id'}
+	key = unique.get(schema['name'].removeprefix('base3system_'))
+	if key: cols += ', UNIQUE('+key+')'
 	if schema['name'] == 'base3system_sysalloc':
 		cols += ', UNIQUE(entry_id_1,entry_id_2), FOREIGN KEY(entry_id_1) REFERENCES base3system_sysentry(id) ON DELETE CASCADE, FOREIGN KEY(entry_id_2) REFERENCES base3system_sysentry(id) ON DELETE CASCADE'
 	db.execute('CREATE TABLE `'+schema['name']+'`('+cols+')')
@@ -44,6 +47,7 @@ def add(table, **fields):
 for i,t in [(1,''),(2,'contact'),(3,'project'),(4,'file'),(5,'tag'),(6,'account')]:
 	add('systype',id=i,alias=t,dbtable='base3system_entry'+t if t else '',primary='id')
 	add('systypedesc',type_id=i,lang_id=1,name=t,description='Native '+t)
+add('syslang',id=1,short='en'); add('syslang',id=2,short='de')
 add('sysuser',id=42,lang_id=2)
 for i,t,name,arch,grant in [(22,2,'Meyer',0,1),(23,3,'Shooting Berlin',0,None),(24,4,'Photo',0,42),(25,3,'Hidden project',0,99),(26,3,'Archived project',1,1),(27,2,'Hidden intermediate',0,99),(28,5,'Portrait tag',0,1),(29,6,'Account',0,42),(30,3,'Other project',0,1),(31,1,'Remote',0,1)]:
 	add('sysentry',id=i,uuid=i.to_bytes(16,'big'),type_id=t,archive=arch,dellock=0,connections=0,etag=i.to_bytes(16,'big'),created='2026-01-02 00:00:00',changed='2026-02-03 00:00:00')
@@ -88,7 +92,7 @@ for line in sys.stdin:
 			sql=req['sql']
 			sql=re.sub(r'CAST\(CHAR\(([^)]*)\) AS CHAR CHARACTER SET UTF8MB4\)',r'UTF8CHAR(\1)',sql)
 			sql=sql.replace(' AS CHAR CHARACTER SET UTF8MB4',' AS TEXT')
-			sql=re.sub(r' FOR UPDATE\s*$', '', sql)
+			sql=re.sub(r' (?:FOR UPDATE|LOCK IN SHARE MODE)\s*$', '', sql)
 			sql=sql.replace('INSERT IGNORE INTO','INSERT OR IGNORE INTO')
 			# Decode MySQL escaped string literals for SQLite while preserving quoted text.
 			sql=re.sub(r"'(?:[^'\\]|\\.|'')*'", lambda m: "'"+re.sub(r"\\([\\'\"0nrZ])",lambda x:{"'":"''",'\\':'\\','n':'\n','r':'\r','0':'\x00','Z':'\x1a','"':'"'}[x[1]],m[0][1:-1])+"'",sql)

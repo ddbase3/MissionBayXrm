@@ -3,7 +3,7 @@
 	"name": "MissionBayXrm",
 	"namespace": "Base3\\MissionBayXrm",
 	"version": "5.0.0",
-	"description": "XRM embedding and retrieval integration with live native Memora read and guarded write tools",
+	"description": "XRM embedding and retrieval integration with live native Memora read, guarded write and structure administration tools",
 	"license": "GPL-3.0-or-later",
 	"maintainers": [
 		{
