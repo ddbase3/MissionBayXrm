@@ -154,7 +154,17 @@ Local regression: `php plugin/MissionBayXrm/test/Integration/RetrievalReadAccess
 
 ## Direct native XRM read tool and Program Tool Loop
 
-`xrmreadagenttool` is a read-only agent resource that delegates all entry selections to the existing native Memora services. Configure a component preset of this type with the `tool` capability; no docks or resource settings are needed. Attach the preset to the authorized agent through the existing MissionBay configuration. Keep the existing `retrievalagenttool` preset with its embedding and vector store docks. Use the existing `program-tool-loop` orchestrator profile for program execution. Do not configure another agent registry, executor or embedding flow. Module registration/classmap discovery and DI use the normal BASE3 mechanisms. Complete or cancel existing paused programs before deploying changed contracts; a new turn uses the new definitions.
+The three native XRM tool presets are automatically available in Agents > Component Presets:
+
+| Fixed preset ID | Resource | Editable | Deletable |
+| --- | --- | --- | --- |
+| `xrm_read` | `xrmreadagenttool` | No | No |
+| `xrm_write` | `xrmwriteagenttool` | No | No |
+| `xrm_structure` | `xrmstructureagenttool` | No | No |
+
+All three use the normal `IAgentComponentPresetDefinition` extension point and existing resource translation catalogs. The admin may open details or duplicate to a separate custom ID, but cannot alter or delete a fixed definition. Discovery creates no settings rows. Existing custom IDs and references stay intact, and no agent receives a new attachment or permission automatically. For a legacy custom record occupying one of these exact IDs, the existing repository requires the same type and enabled state as the fixed definition; otherwise it reports a conflict rather than silently changing the deployed behavior. Verify those IDs in the actual deployment before installation. No database migration or bootstrap setup is required.
+
+`xrmreadagenttool` is a read-only agent resource that delegates all entry selections to the existing native Memora services. The ClassMap-discovered fixed preset `xrm_read` already supplies this resource with the `tool` capability and no docks or resource settings. Select it in the existing MissionBay configuration for an authorized agent; creating a preset first is no longer necessary. Keep the existing `retrievalagenttool` preset with its embedding and vector store docks. Use the existing `program-tool-loop` orchestrator profile for program execution. Do not configure another agent registry, executor or embedding flow. Module registration/classmap discovery and DI use the normal BASE3 mechanisms. Complete or cancel existing paused programs before deploying changed contracts; a new turn uses the new definitions.
 
 | Function | Successful output (in addition to `ok: true`) |
 | --- | --- |
@@ -244,7 +254,7 @@ The first integration test uses production Memora extensions and the DataHawk co
 
 ## Guarded native XRM write tool
 
-`xrmwriteagenttool` is a separately configurable tool resource, in addition to the existing read resource. Configure a component preset with capability `tool`, no docks and no extra resource settings, and attach it through the existing MissionBay agent tool configuration. A configured namespace such as `xrm_write` exposes names such as `xrm_write__xrm_create`. Keep the existing `program-tool-loop` orchestrator and its approval handling. Discover actual configured names through the existing function search; do not introduce a new approval path or executor. The new read function `xrm_user_data_get` returns the current user's personal entry data for one readable entry, optionally selected by keys. It does not expose another user's data.
+`xrmwriteagenttool` is a separate tool resource, in addition to the existing read resource. The fixed preset `xrm_write` already supplies capability `tool`, no docks and no extra resource settings. Select it through the existing MissionBay agent tool configuration. A configured namespace such as `xrm_write` exposes names such as `xrm_write__xrm_create`. Keep the existing `program-tool-loop` orchestrator and its approval handling. Discover actual configured names through the existing function search; do not introduce a new approval path or executor. The new read function `xrm_user_data_get` returns the current user's personal entry data for one readable entry, optionally selected by keys. It does not expose another user's data.
 
 | Write function | Purpose |
 | --- | --- |
@@ -293,7 +303,7 @@ The write fixture includes native CRUD, relation and tag changes, comments, pers
 
 ## Native XRM structure resource
 
-`xrmstructureagenttool` is the optional `XrmStructureAgentTool` resource for the existing configured tool mechanism. Configure capability `tool`, an empty resource configuration, no docks, and the optional namespace `xrm_structure`. Attach it separately from `xrmreadagenttool`, `xrmwriteagenttool` and retrieval. The existing native `base3` `system/admin` authorization decision and verified user identity are required for all sixteen functions, including diagnosis and impact. No new administrator role, grant scheme or tool orchestrator is needed. The existing catalogue search/selection, Program Tool Loop, approval, resume and mutation commit guard are reused. Existing user and credential operation permissions for legacy structure microservices are not altered.
+`xrmstructureagenttool` is the optional `XrmStructureAgentTool` resource for the existing configured tool mechanism. The fixed preset `xrm_structure` already supplies capability `tool`, an empty resource configuration and no docks; the optional attachment namespace `xrm_structure` is configured through the existing tool mechanism. Attach it separately from `xrmreadagenttool`, `xrmwriteagenttool` and retrieval. The existing native `base3` `system/admin` authorization decision and verified user identity are required for all sixteen functions, including diagnosis and impact. No new administrator role, grant scheme or tool orchestrator is needed. The existing catalogue search/selection, Program Tool Loop, approval, resume and mutation commit guard are reused. Existing user and credential operation permissions for legacy structure microservices are not altered.
 
 | Function | Native behavior |
 | --- | --- |
