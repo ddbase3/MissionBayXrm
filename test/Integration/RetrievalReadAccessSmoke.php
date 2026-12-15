@@ -85,7 +85,7 @@ $settings = new ConversationSettingsStoreDouble([
 	],
 	'service-embedding' => ['embed' => ['serviceType' => 'embedding', 'connection' => 'conn', 'driver' => 'test', 'enabled' => true, 'options' => ['dimensions' => 2]]]
 ]);
-$repository = new RetrievalCollectionConfigRepository($settings, new ConfiguredServiceRuntimeResolver($settings, $map, new ConversationConfigValueResolverDouble()), $map);
+$repository = new RetrievalCollectionConfigRepository($settings, new ConfiguredServiceRuntimeResolver(\Base3\MissionBay\Test\Display\Fixture\ServiceConfigurationFixture::create($settings, new \Base3\MissionBay\Service\ConnectionConfigurationService($settings, $map, new \Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability())), $map, new ConversationConfigValueResolverDouble(), new \Base3\MissionBay\Service\ConnectionConfigurationService($settings, $map, new \Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability())), $map);
 $base = new DefaultRetrievalCollectionDefinition($repository);
 $users = new RetrievalReadAccessTestUsermanager();
 $roles = new MemoraRoleResolver(new EmbeddingRefreshTestNativeQuery(), $users);

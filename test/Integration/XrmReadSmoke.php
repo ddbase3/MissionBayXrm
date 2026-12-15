@@ -69,7 +69,7 @@ $settings = new \Base3\MissionBay\Test\Service\ConversationSettingsStoreDouble([
 	'service-embedding' => ['embed' => ['serviceType' => 'embedding', 'connection' => 'conn', 'driver' => 'test', 'enabled' => true, 'options' => ['dimensions' => 2]]]
 ]);
 $resolver = new \Base3\MissionBay\Test\Service\ConversationConfigValueResolverDouble();
-$repository = new \Base3\MissionBay\Service\RetrievalCollectionConfigRepository($settings, new \Base3\MissionBay\Service\ConfiguredServiceRuntimeResolver($settings,$map,$resolver), $map);
+$repository = new \Base3\MissionBay\Service\RetrievalCollectionConfigRepository($settings, new \Base3\MissionBay\Service\ConfiguredServiceRuntimeResolver($settings, $map, $resolver, new \Base3\MissionBay\Service\ConnectionConfigurationService($settings, $map, new \Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability())), $map);
 $base = new \Base3\MissionBay\Retrieval\DefaultRetrievalCollectionDefinition($repository);
 $map->named[\Base3\MissionBay\Api\IRetrievalCollectionSchema::class]['xrmretrievalcollectiondefinition'] = new \Base3\MissionBayXrm\Retrieval\XrmRetrievalCollectionDefinition($base,$roles,$auth);
 $definition = new \Base3\MissionBay\Retrieval\RetrievalCollectionDefinition($repository,$map);

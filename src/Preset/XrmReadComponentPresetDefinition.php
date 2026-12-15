@@ -2,12 +2,13 @@
 
 namespace Base3\MissionBayXrm\Preset;
 
+use Base3\CoreFoundation\Settings\Base\AbstractFixedSettingsDefinition;
 use Base3\CoreFoundation\Translation\Api\ITranslation;
 use Base3\MissionBay\Api\IAgentComponentPresetDefinition;
 use Base3\MissionBayXrm\Resource\XrmReadAgentTool;
 
 /** Permanent, configuration-free XRM read tool preset. */
-final class XrmReadComponentPresetDefinition implements IAgentComponentPresetDefinition {
+final class XrmReadComponentPresetDefinition extends AbstractFixedSettingsDefinition implements IAgentComponentPresetDefinition {
 
 	public function __construct(private readonly ITranslation $translation) {}
 

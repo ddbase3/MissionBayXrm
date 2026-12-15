@@ -51,3 +51,5 @@ The optional structure resource requires the existing native administrative auth
 ## Permanent native tool presets
 
 The installed `xrm_read`, `xrm_write` and `xrm_structure` definitions contain resource identity, translated descriptions, capability declarations and empty resource/dock settings. They are read from source through MissionBay's existing repository. Discovery does not create stored settings or attach the tools to agents. No native grants, consent, action approvals or model recipients change; the native read, write and structure checks described above still apply. Existing custom preset records and references are preserved. No new processing purpose, storage, recipient, credential, transfer or retention interval is introduced. Actual deployed settings, agent selection, native permissions, approval behavior and retained historical data must be verified by the operator.
+
+Fixed XRM preset composition controls effective availability only. Excluded presets are not materialized through their definition; their saved settings are not deleted. Existing XRM native access checks, resource processing, storage and recipients remain unchanged.

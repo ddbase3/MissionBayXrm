@@ -2,11 +2,12 @@
 
 namespace Base3\MissionBayXrm\Test\Integration;
 
+use Base3\CoreFoundation\Settings\Base\AbstractFixedSettingsDefinition;
 use Base3\MissionBay\Api\IAgentComponentPresetDefinition;
 use Base3\MissionBay\Resource\AgentTool\Log\LogAgentTool;
 
 /** Test-only fixed editable preset; not scanned as a production component. */
-final class EditablePresetFixture implements IAgentComponentPresetDefinition {
+final class EditablePresetFixture extends AbstractFixedSettingsDefinition implements IAgentComponentPresetDefinition {
 
 	public static function getName(): string { return 'editablepresetfixture'; }
 	public function getId(): string { return 'fixture_log'; }

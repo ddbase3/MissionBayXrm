@@ -21,6 +21,7 @@ FIXTURE = Path(__file__).with_name('ComponentPresetBrowserFixture.php')
 CATALOGS = ROOT / 'plugin/MissionBay/lang/Administration'
 PROFILE_GROUP = 'agent-component-preset'
 NATIVE_IDS = {'xrm_read', 'xrm_write', 'xrm_structure'}
+READ_ONLY_IDS = NATIVE_IDS | {'time_context', 'base3_qdrant'}
 
 
 def php(operation, language, data, cache, payload=None):
@@ -47,7 +48,7 @@ def export_checks(data, cache, settings):
 	result = export_call('en', data, cache, request)
 	assert result['status'] == 200, result
 	rows = json.loads(result['body'])['rows']
-	assert {row['id'] for row in rows} == NATIVE_IDS | {'fixture_log', 'custom'}
+	assert {row['id'] for row in rows} == READ_ONLY_IDS | {'fixture_log', 'custom'}
 	assert all(set(row) == set(fields) for row in rows)
 	assert next(row for row in rows if row['id'] == 'fixture_log')['config']['scope'] == 'changed'
 	selected = dict(request, scope='selected', selectedRowIds=['fixture_log', 'xrm_read'], request={'search':'impossible'})
@@ -83,15 +84,31 @@ def export_checks(data, cache, settings):
 def backend_checks(data, cache):
 	settings = data / 'cnf/settings.json'
 	initial = call('en', data, cache, {'mode': 'page'})['body']
-	assert {row['preset_id'] for row in initial['data']} == NATIVE_IDS | {'fixture_log'}
+	assert {row['preset_id'] for row in initial['data']} == READ_ONLY_IDS | {'fixture_log'}
 	assert not settings.exists()
 	materialized = json.loads(php('repository-check', 'en', data, cache))
 	assert {row['id'] for row in materialized['catalog']} == NATIVE_IDS | {'fixture_log'}
 	assert all(row['tools'] > 0 and not row['warnings'] for row in materialized['presets'].values())
+	time = materialized['time']
+	assert time['preset'] == {'id': 'time_context', 'label': 'Time Context', 'type': 'timememoryagentresource', 'enabled': True, 'capabilities': ['context'], 'config': [], 'docks': [], 'meta': {'description': 'Current date and time for agent context'}, 'fixed': True, 'editable': False}, time
+	assert time['ready'] and time['capabilities'] == ['context'] and time['no_stored_preset']
+	assert re.fullmatch(r'Current time is .+ \(weekday: [A-Za-z]+\)', time['block']), time
+	assert 'time_context' in {row['id'] for row in time['context_catalog']}
+	assert time['components'][0]['preset'] == 'time_context' and time['components'][0]['attach_as'] == ['context']
+	assert time['excluded'] and time['excluded_materialization'] and time['excluded_profile_rejected']
+	assert not settings.exists()
+	print('Time Context: exact defaults, context contribution, existing profile, exclusion and no persistence PASS', flush=True)
+	qdrant = materialized['qdrant']
+	assert qdrant['preset'] == {'id': 'base3_qdrant', 'label': 'BASE3 Qdrant', 'type': 'configuredvectorstoreagentresource', 'enabled': True, 'capabilities': [], 'config': {'service': 'base3_qdrant_vectorstore'}, 'docks': [], 'meta': {'description': 'BASE3 Qdrant'}, 'fixed': True, 'editable': False}, qdrant
+	assert qdrant['ready'] and qdrant['capabilities'] == [] and qdrant['index'] and qdrant['config'] == {'service': 'base3_qdrant_vectorstore'} and qdrant['blocked'], qdrant
+	assert 'base3_qdrant' in {row['id'] for row in qdrant['catalog']}
+	assert qdrant['no_stored_preset'] and qdrant['excluded'] and not settings.exists()
+	print('BASE3 Qdrant: discovered fixed preset, exact service reference, lazy runtime rejection and exclusion PASS', flush=True)
 	assert 'Duplicate fixed component preset id' in php('duplicate-definition', 'en', data, cache)
-	for identifier in NATIVE_IDS:
+	for identifier in READ_ONLY_IDS:
 		record = call('en', data, cache, {'mode': 'record', 'id': identifier})['body']['record']
-		assert record['fixed'] and not record['editable'] and not record['config'] and not record['docks']
+		assert record['fixed'] and not record['editable'] and not record['docks']
+		assert record['config'] == ({'service': 'base3_qdrant_vectorstore'} if identifier == 'base3_qdrant' else []), record
 		assert not call('en', data, cache, {'mode': 'delete', 'id': identifier.upper()})['body']['ok']
 		payload = dict(record, mode='save', old_id=identifier)
 		assert not call('en', data, cache, payload)['body']['ok']
@@ -115,15 +132,15 @@ def backend_checks(data, cache):
 	assert call('en', data, cache, copy)['body']['ok']
 	custom = call('en', data, cache, {'mode':'record','id':'custom'})['body']['record']
 	assert not custom['fixed'] and custom['editable']
-	for value, expected in [('0', {'custom'}), ('1', NATIVE_IDS | {'fixture_log'}), ('', NATIVE_IDS | {'fixture_log', 'custom'})]:
+	for value, expected in [('0', {'custom'}), ('1', READ_ONLY_IDS | {'fixture_log'}), ('', READ_ONLY_IDS | {'fixture_log', 'custom'})]:
 		result = call('en', data, cache, {'mode': 'page', 'filters': {'fixed': value}})['body']
 		assert result['total'] == len(expected) and {row['preset_id'] for row in result['data']} == expected
 	for direction in ['asc', 'desc']:
 		result = call('en', data, cache, {'mode': 'page', 'pageSize': 1, 'sort': [{'key': 'fixed', 'dir': direction}]})['body']
-		assert result['total'] == 5 and result['data'][0]['fixed'] is (direction == 'desc')
+		assert result['total'] == len(READ_ONLY_IDS) + 2 and result['data'][0]['fixed'] is (direction == 'desc')
 	assert call('en', data, cache, {'mode': 'page', 'filters': {'fixed': '0', 'enabled': '0'}})['body']['total'] == 0
 	result = call('en', data, cache, {'mode': 'page', 'filters': {'fixed': '1'}, 'pageSize': 1, 'page': 2, 'sort': [{'key': 'fixed', 'dir': 'asc'}]})['body']
-	assert result['total'] == 4 and result['data'][0]['preset_id'] == sorted(NATIVE_IDS | {'fixture_log'})[1]
+	assert result['total'] == len(READ_ONLY_IDS) + 1 and result['data'][0]['preset_id'] == sorted(READ_ONLY_IDS | {'fixture_log'})[1]
 	assert call('en', data, cache, {'mode': 'page', 'filters': {'fixed': '1'}}, deny=True)['status'] == 403
 	assert call('en', data, cache, dict(copy, old_id='custom', enabled=False))['body']['ok']
 	check_enabled_pages(lambda p: call('en', data, cache, p)['body'], 'preset_id', 'fixed')
@@ -134,7 +151,7 @@ def backend_checks(data, cache):
 	assert not call('en', data, cache, {'mode': 'page'})['body']['ok']
 	assert settings.read_bytes() == stored
 	print('Backend: discovery, real materializer, catalog, editable defaults, identity and denial, legacy collision PASS', flush=True)
-	return NATIVE_IDS
+	return READ_ONLY_IDS
 
 
 def run_round(browser, index, language, width, dev, initial_ajax, reverse_css, count, data, cache, fixed, screenshot_dir):
@@ -329,11 +346,18 @@ def run_round(browser, index, language, width, dev, initial_ajax, reverse_css, c
 			menu_export.locator('.mg-export-run-button').click()
 		assert downloaded.value.suggested_filename == 'component-presets.csv'
 		csv_rows = list(csv.DictReader(io.StringIO(Path(downloaded.value.path()).read_text())))
-		assert len(csv_rows) == count + 4 and all(set(rec) == {'id'} for rec in csv_rows)
+		assert len(csv_rows) == count + len(fixed) + 1 and all(set(rec) == {'id'} for rec in csv_rows)
 		if menu_export.is_visible(): export.click()
 		if screenshot_dir: page.screenshot(path=str(screenshot_dir / f'{index:02}-export.png'))
 
 		check_fixed()
+		trigger, items = menu('time_context')
+		items.filter(has_text=text['open_preset']).click()
+		time_dialog = page.locator('.agent-component-preset-step5-dialog.md-open')
+		expect(time_dialog.locator('[name="id"]')).to_have_value('time_context')
+		expect(time_dialog.locator('[data-md-button="save"]')).to_have_count(0)
+		expect(time_dialog.locator('[data-md-button="delete-current-preset"]')).to_have_count(0)
+		time_dialog.locator('.md-close-button').click()
 		if screenshot_dir:
 			trigger, items = menu('xrm_read')
 			page.screenshot(path=str(screenshot_dir / f'{index:02}-fixed-menu.png'))
@@ -401,6 +425,9 @@ with tempfile.TemporaryDirectory(prefix='missionbay-preset-test-') as tmp:
 	fixed = backend_checks(tmp / 'backend', cache)
 	for catalog in sorted(CATALOGS.glob('*.ini')):
 		assert all(labels(catalog.stem)[k].strip() for k in ['open_preset','preset_mutation_protected','preset_no_configuration_schema'] + ORIGIN_KEYS + STATUS_KEYS + ['export_scope_selected','export_scope_filtered','export_scope_all','export_tab_format','export_tab_data','export_tab_fields','export_run','export_failed','preset_export_clipboard_failed','preset_select_loaded','embedding_inventory_in_progress','embedding_inventory_last_completed']), catalog
+	for catalog in sorted((ROOT / 'plugin/MissionBay/lang/AgentResourceTypes').glob('*.ini')):
+		translated = json.loads(subprocess.check_output(['php', '-r', 'echo json_encode(parse_ini_file($argv[1], true)["timememoryagentresource"], JSON_THROW_ON_ERROR);', str(catalog)], text=True))
+		assert all(translated[key].strip() for key in ['label', 'preset_label', 'description']), catalog
 	print('New action and status translations: all catalogs PASS', flush=True)
 	screenshot_dir = Path(os.environ['PRESET_BROWSER_SCREENSHOTS']) if 'PRESET_BROWSER_SCREENSHOTS' in os.environ else None
 	if screenshot_dir:

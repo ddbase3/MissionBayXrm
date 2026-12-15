@@ -2,12 +2,13 @@
 
 namespace Base3\MissionBayXrm\Preset;
 
+use Base3\CoreFoundation\Settings\Base\AbstractFixedSettingsDefinition;
 use Base3\CoreFoundation\Translation\Api\ITranslation;
 use Base3\MissionBay\Api\IAgentComponentPresetDefinition;
 use Base3\MissionBayXrm\Resource\XrmWriteAgentTool;
 
 /** Permanent, configuration-free XRM write tool preset. */
-final class XrmWriteComponentPresetDefinition implements IAgentComponentPresetDefinition {
+final class XrmWriteComponentPresetDefinition extends AbstractFixedSettingsDefinition implements IAgentComponentPresetDefinition {
 
 	public function __construct(private readonly ITranslation $translation) {}
 

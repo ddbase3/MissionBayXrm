@@ -4,6 +4,8 @@
 if (PHP_SAPI !== 'cli' || realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) return;
 
 use Base3\Base3Backend\Translation\ModuleTranslation;
+use Base3\Base3XrmWebsite\Preset\Base3QdrantComponentPresetDefinition;
+use Base3\AssistantFoundation\Api\IRetrievalIndex;
 use Base3\Core\AssetResolver;
 use Base3\Core\Configuration\ArrayConfiguration;
 use Base3\Core\Language\SingleLang\SingleLang;
@@ -20,6 +22,11 @@ use Base3\CoreFoundation\Translation\Api\ITranslation;
 use Base3\MissionBay\Display\AgentComponentPresetAdminDisplay;
 use Base3\MissionBay\Display\LlmConfigDisplay;
 use Base3\MissionBay\Service\AgentComponentPresetRepository;
+use Base3\MissionBay\Service\ConnectionConfigurationService;
+use Base3\MissionBay\Service\ConfiguredServiceRuntimeResolver;
+use Base3\MissionBay\Service\RetrievalCollectionConfigRepository;
+use Base3\MissionBay\Resource\VectorStore\Configured\ConfiguredVectorStoreAgentResource;
+use Base3\MissionBay\Test\Display\Fixture\ServiceConfigurationFixture;
 use Base3\MissionBayXrm\Test\Integration\ComponentPresetTestClassMap;
 use Base3\MissionBay\Resource\AgentTool\Log\LogAgentTool;
 use Base3\MissionBay\Test\Service\ConversationConfigValueResolverDouble;
@@ -30,6 +37,11 @@ use Base3\MissionBay\Service\AgentComponentPresetMaterializer;
 use Base3\MissionBay\Agent\AgentResourceFactory;
 use Base3\MissionBay\Service\AgentComponentPresetCatalog;
 use Base3\MissionBay\Api\IAgentTool;
+use Base3\AssistantFoundation\Api\IAgentContextContributor;
+use Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability;
+use Base3\MissionBay\Preset\TimeContextComponentPresetDefinition;
+use Base3\MissionBay\Profile\AgentContextProfileResolver;
+use Base3\MissionBay\Resource\AgentMemory\Time\TimeMemoryAgentResource;
 use Base3\MissionBayXrm\Resource\XrmStructureAgentTool;
 use Base3\MissionBay\Test\Display\Fixture\AgentAdminHitlAuthorization;
 use Base3\MissionBay\Test\Display\Fixture\AgentAdminHitlRequest;
@@ -58,10 +70,14 @@ require __DIR__ . "/XrmMutationFixture.php";
 $read = $tool;
 $structureTool = new XrmStructureAgentTool($structureAdmin, $translation);
 $store = new JsonSettingsStore($configuration);
-$repository = new AgentComponentPresetRepository($store, $classMap);
+$repository = new AgentComponentPresetRepository($store, $classMap, new \Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability());
 $logger = new MaterializerNullLogger();
 $resolver = new ConversationConfigValueResolverDouble();
-foreach ([$read, $write, $structureTool, new LogAgentTool($resolver, $store, $logger), new ConfiguredAgentToolResource($resolver, $events)] as $resource) {
+$connections = new ConnectionConfigurationService($store, $classMap, new FixedSettingsDefinitionAvailability());
+$services = ServiceConfigurationFixture::create($store, $connections, $classMap);
+$runtime = new ConfiguredServiceRuntimeResolver($services, $classMap, $resolver, $connections);
+$vectorResource = new ConfiguredVectorStoreAgentResource($resolver, $runtime, new RetrievalCollectionConfigRepository($store, $runtime, $classMap));
+foreach ([$read, $write, $structureTool, new LogAgentTool($resolver, $logger), new TimeMemoryAgentResource($resolver), $vectorResource, new ConfiguredAgentToolResource($resolver, $events)] as $resource) {
 	$classMap->resources[$resource::class] = $resource;
 }
 if ($operation === 'export') {
@@ -81,7 +97,7 @@ $view = new MvcView($lang);
 $assets = new AssetResolver();
 $links = new StandardLinkTargetService();
 $display = new AgentComponentPresetAdminDisplay($request, $view, $assets, $store, $links, $classMap, $authorization, $translation, $repository);
-$llm = new LlmConfigDisplay($view, $request, $links, $store, $classMap, $authorization, $assets, $translation);
+$llm = new LlmConfigDisplay($view, $request, $links, $services, $classMap, $authorization, $assets, $translation, $connections);
 
 if ($operation === 'repository-check') {
 	$catalog = new AgentComponentPresetCatalog($repository, $classMap);
@@ -92,7 +108,55 @@ if ($operation === 'repository-check') {
 		$materialized = $materializer->materialize($id, $materializer->createContext());
 		$result[$id] = ['preset' => $preset, 'resource' => $materialized->getResource() !== null ? $materialized->getResource()::getName() : null, 'tools' => count($materialized->getTool()?->getToolDefinitions() ?? []), 'warnings' => $materialized->getWarnings()];
 	}
-	echo json_encode(['presets' => $result, 'catalog' => $catalog->getPresetOptionsByInterface(IAgentTool::class)], JSON_THROW_ON_ERROR);
+	$context = $materializer->createContext();
+	$time = $materializer->materialize('time_context', $context);
+	$blocks = $time->getContextContributor() !== null ? [...$time->getContextContributor()->contribute($context)] : [];
+	$store->set(AgentContextProfileResolver::SETTINGS_GROUP, 'existing-profile', ['label' => 'Existing profile', 'enabled' => true, 'contexts' => ['time_context']]);
+	$profiles = new AgentContextProfileResolver($store, $repository, new AgentResourceFactory($classMap));
+	$hidden = new AgentComponentPresetRepository($store, $classMap, new FixedSettingsDefinitionAvailability([TimeContextComponentPresetDefinition::getName() => false]));
+	$hiddenProfiles = new AgentContextProfileResolver($store, $hidden, new AgentResourceFactory($classMap));
+	$hiddenMaterializer = new AgentComponentPresetMaterializer($hidden, new AgentResourceFactory($classMap), new MaterializerContextFactoryDouble(), $logger);
+	$hiddenTime = $hiddenMaterializer->materialize('time_context', $context);
+	$qdrant = $materializer->materialize('base3_qdrant', $context);
+	$qdrantResource = $qdrant->getResource();
+	$qdrantBlocked = false;
+	if ($qdrantResource instanceof ConfiguredVectorStoreAgentResource) {
+		try { $qdrantResource->getOptions(); }
+		catch (RuntimeException $exception) { $qdrantBlocked = str_contains($exception->getMessage(), 'Connection config is disabled: base3_qdrant_connection'); }
+	}
+	$hiddenQdrant = new AgentComponentPresetRepository($store, $classMap, new FixedSettingsDefinitionAvailability([Base3QdrantComponentPresetDefinition::getName() => false]));
+	$hiddenQdrantMaterializer = new AgentComponentPresetMaterializer($hiddenQdrant, new AgentResourceFactory($classMap), new MaterializerContextFactoryDouble(), $logger);
+	$excludedQdrant = $hiddenQdrantMaterializer->materialize('base3_qdrant', $context);
+	$hiddenProfileRejected = false;
+	try { $hiddenProfiles->resolveComponents('existing-profile'); }
+	catch (RuntimeException $exception) { $hiddenProfileRejected = true; }
+	echo json_encode([
+		'presets' => $result,
+		'catalog' => $catalog->getPresetOptionsByInterface(IAgentTool::class),
+		'qdrant' => [
+			'preset' => $qdrant->getPreset(),
+			'ready' => $qdrant->isReady(),
+			'capabilities' => $qdrant->getCapabilities(),
+			'config' => $qdrantResource?->getConfig(),
+			'index' => $qdrantResource instanceof IRetrievalIndex,
+			'catalog' => $catalog->getPresetOptionsByInterface(IRetrievalIndex::class),
+			'blocked' => $qdrantBlocked,
+			'no_stored_preset' => !$store->has('agent-component-preset', 'base3_qdrant'),
+			'excluded' => $hiddenQdrant->hasPreset('base3_qdrant') && $hiddenQdrant->getPreset('base3_qdrant') === [] && $excludedQdrant->getResource() === null && $excludedQdrant->getWarnings() !== []
+		],
+		'time' => [
+			'preset' => $time->getPreset(),
+			'capabilities' => $time->getCapabilities(),
+			'ready' => $time->isReady(),
+			'block' => count($blocks) === 1 ? $blocks[0]->getContent() : null,
+			'context_catalog' => $catalog->getPresetOptionsByInterface(IAgentContextContributor::class),
+			'components' => $profiles->resolveComponents('existing-profile'),
+			'no_stored_preset' => !$store->has('agent-component-preset', 'time_context'),
+			'excluded' => $hidden->getPreset('time_context') === [] && !isset($hidden->getPresets()['time_context']) && $hidden->hasPreset('time_context'),
+			'excluded_materialization' => $hiddenTime->getResource() === null && $hiddenTime->getWarnings() !== [],
+			'excluded_profile_rejected' => $hiddenProfileRejected
+		]
+	], JSON_THROW_ON_ERROR);
 	return;
 }
 if ($operation === 'duplicate-definition') {
