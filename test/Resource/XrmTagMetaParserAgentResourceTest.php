@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -74,10 +75,12 @@ class XrmTagMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromStructuredContent(): void {
 		$p = new XrmTagMetaParserAgentResource('x5');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'tag'],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'tag'],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -85,12 +88,15 @@ class XrmTagMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromMetadataFallback(): void {
 		$p = new XrmTagMetaParserAgentResource('x6');
 
-		$item = $this->makeItem([
-			'type' => [],
-			'payload' => []
-		], [
-			'type_alias' => 'tag'
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => [],
+				'payload' => []
+			],
+			[
+				'type_alias' => 'tag'
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -107,15 +113,18 @@ class XrmTagMetaParserAgentResourceTest extends TestCase {
 	public function testParseAddsTagAndMergesTagMetadataParserWins(): void {
 		$p = new XrmTagMetaParserAgentResource('x8');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'tag'],
-			'payload' => [
-				'tag' => '  Hello  ',
-				'keep' => 'ok'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'tag'],
+				'payload' => [
+					'tag' => '  Hello  ',
+					'keep' => 'ok'
+				]
+			],
+			[
+				'tag' => ['tag' => 'OLD', 'other' => 'x']
 			]
-		], [
-			'tag' => ['tag' => 'OLD', 'other' => 'x']
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -123,12 +132,15 @@ class XrmTagMetaParserAgentResourceTest extends TestCase {
 		$this->assertSame('', $out->text);
 		$this->assertSame([], $out->attachments);
 
-		$this->assertSame([
-			'tag' => [
-				'tag' => 'Hello',
-				'other' => 'x'
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'tag' => [
+					'tag' => 'Hello',
+					'other' => 'x'
+				]
+			],
+			$out->metadata
+		);
 
 		$this->assertIsArray($out->structured);
 		$this->assertSame('ok', $out->structured['payload']['keep']);
@@ -137,14 +149,17 @@ class XrmTagMetaParserAgentResourceTest extends TestCase {
 	public function testParseDoesNotCreateTagMetadataWhenTagIsEmpty(): void {
 		$p = new XrmTagMetaParserAgentResource('x9');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'tag'],
-			'payload' => [
-				'tag' => '   '
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'tag'],
+				'payload' => [
+					'tag' => '   '
+				]
+			],
+			[
+				'keep_meta' => 'x'
 			]
-		], [
-			'keep_meta' => 'x'
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -165,10 +180,13 @@ class XrmTagMetaParserAgentResourceTest extends TestCase {
 
 		$out = $p->parse($item);
 
-		$this->assertSame([
-			'tag' => [
-				'tag' => '123'
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'tag' => [
+					'tag' => '123'
+				]
+			],
+			$out->metadata
+		);
 	}
 }

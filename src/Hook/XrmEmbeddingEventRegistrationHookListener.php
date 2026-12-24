@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Hook;
@@ -23,7 +24,9 @@ use Base3\Memora\Event\MemoraEntryChangedEvent;
 use Base3\MissionBay\Api\IEmbeddingOrchestratorScheduler;
 use Base3\MissionBayXrm\MissionBayXrmPlugin;
 
-/** Registers only native change notifications, after the shared schema is ready. */
+/**
+ * Registers only native change notifications, after the shared schema is ready.
+ */
 final class XrmEmbeddingEventRegistrationHookListener implements IHookListener {
 
 	private bool $registered = false;
@@ -43,7 +46,11 @@ final class XrmEmbeddingEventRegistrationHookListener implements IHookListener {
 		$this->container->get(IEventManager::class)->on(
 			MemoraEntryChangedEvent::class,
 			function(MemoraEntryChangedEvent $event): void {
-				$this->container->get(IEmbeddingOrchestratorScheduler::class)->requestRefreshForSource('xrm', 'entry', $event->entryIds);
+				$this->container->get(IEmbeddingOrchestratorScheduler::class)->requestRefreshForSource(
+					'xrm',
+					'entry',
+					$event->entryIds
+				);
 			}
 		);
 		$this->registered = true;

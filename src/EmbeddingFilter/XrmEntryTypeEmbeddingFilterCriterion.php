@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\EmbeddingFilter;
@@ -45,7 +46,10 @@ final class XrmEntryTypeEmbeddingFilterCriterion extends AbstractEmbeddingFilter
 	public function getSchema(): array {
 		$aliases = [];
 		foreach ($this->structure->getTypes() as $row) {
-			if (!is_array($row) || !array_key_exists('alias', $row) || ($row['alias'] !== null && !is_string($row['alias']))) {
+			if (!is_array($row) || !array_key_exists(
+				'alias',
+				$row
+			) || ($row['alias'] !== null && !is_string($row['alias']))) {
 				throw new \RuntimeException('Invalid Memora type catalogue.');
 			}
 			$alias = trim($row['alias'] ?? '');
@@ -56,7 +60,20 @@ final class XrmEntryTypeEmbeddingFilterCriterion extends AbstractEmbeddingFilter
 		ksort($aliases, SORT_STRING);
 		$options = [];
 		foreach ($aliases as $alias) $options[] = ['const' => $alias, 'title' => $alias];
-		return ['type' => 'object', 'properties' => ['values' => ['type' => 'array', 'items' => ['type' => 'string', 'oneOf' => $options], 'uniqueItems' => true]], 'required' => ['values']];
+		return [
+			'type' => 'object',
+			'properties' => [
+				'values' => [
+					'type' => 'array',
+					'items' => [
+						'type' => 'string',
+						'oneOf' => $options
+					],
+					'uniqueItems' => true
+				]
+			],
+			'required' => ['values']
+		];
 	}
 
 	public function normalizeConfig(array $config): array {

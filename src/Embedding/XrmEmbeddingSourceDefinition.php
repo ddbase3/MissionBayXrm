@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Embedding;
@@ -82,17 +83,40 @@ final class XrmEmbeddingSourceDefinition implements IEmbeddingSourceDefinition {
 		];
 	}
 
-	public function getIndexingPayload(IEmbeddingContentProvider $provider, ContentUnitDto $unit, string $contentUuid, array $contentPayload): array {
+	public function getIndexingPayload(
+		IEmbeddingContentProvider $provider,
+		ContentUnitDto $unit,
+		string $contentUuid,
+		array $contentPayload
+	): array {
 		$this->assertProvider($provider, $unit);
 		$metadata = $contentPayload['metadata'] ?? null;
 		$content = $contentPayload['content'] ?? null;
 		if (!is_array($metadata) || !is_array($content) || ($metadata['entry_uuid'] ?? null) !== $unit->sourceLocator
-			|| ($metadata['entry_id'] ?? null) !== $unit->sourceIntId || !in_array($metadata['public'] ?? null, [0, 1], true) || !in_array($metadata['archive'] ?? null, [0, 1], true)
+			|| ($metadata['entry_id'] ?? null) !== $unit->sourceIntId || !in_array(
+				$metadata['public'] ?? null,
+				[
+					0,
+					1
+				],
+				true
+			) || !in_array(
+				$metadata['archive'] ?? null,
+				[
+					0,
+					1
+				],
+				true
+			)
 			|| !is_array($metadata['users'] ?? null) || !is_array($metadata['groups'] ?? null)
 			|| !is_array($metadata['tags'] ?? null) || !is_array($metadata['allocs'] ?? null)) {
 			throw new \RuntimeException('Invalid XRM inventory payload.');
 		}
-		return ['content_type' => 'application/x-xrm-sysentry-json', 'content' => $content, 'metadata' => $metadata];
+		return [
+			'content_type' => 'application/x-xrm-sysentry-json',
+			'content' => $content,
+			'metadata' => $metadata
+		];
 	}
 
 	public function isInventoryUnitIndexable(IEmbeddingContentProvider $provider, ContentUnitDto $unit): bool {
@@ -101,7 +125,10 @@ final class XrmEmbeddingSourceDefinition implements IEmbeddingSourceDefinition {
 		return true;
 	}
 
-	public function getInventoryFingerprintValues(IEmbeddingContentProvider $provider, ContentUnitDto $unit): array {
+	public function getInventoryFingerprintValues(
+		IEmbeddingContentProvider $provider,
+		ContentUnitDto $unit
+	): array {
 		$this->assertProvider($provider, $unit);
 		// Native metadata is already part of the content payload hashed by MissionBay.
 		return [];

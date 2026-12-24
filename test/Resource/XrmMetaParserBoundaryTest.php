@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -58,17 +59,42 @@ final class XrmMetaParserBoundaryTest extends TestCase {
 
 	public function testResourceParserDoesNotCoerceScientificNotationOrObjectPayload(): void {
 		$parser = new XrmResourceMetaParserAgentResource();
-		$result = $parser->parse($this->item('resource', ['quota' => '1e2', 'used' => new \stdClass()], ['source' => 'xrm']));
+		$result = $parser->parse(
+			$this->item(
+				'resource',
+				[
+					'quota' => '1e2',
+					'used' => new \stdClass()
+				],
+				['source' => 'xrm']
+			)
+		);
 		$this->assertSame(['source' => 'xrm'], $result->metadata);
 	}
 
 	public function testDateParserNormalizesAllDayAliasesAndRejectsUnknownValues(): void {
 		$parser = new XrmDateMetaParserAgentResource();
 		foreach (['YES', ' Y ', 'on', '1', 1, true, -1] as $value) {
-			$this->assertSame(['date' => ['allday' => 1]], $parser->parse($this->item('date', ['allday' => $value]))->metadata);
+			$this->assertSame(
+				['date' => ['allday' => 1]],
+				$parser->parse(
+					$this->item(
+						'date',
+						['allday' => $value]
+					)
+				)->metadata
+			);
 		}
 		foreach (['NO', ' N ', 'off', 'false', '0', 0, false] as $value) {
-			$this->assertSame(['date' => ['allday' => 0]], $parser->parse($this->item('date', ['allday' => $value]))->metadata);
+			$this->assertSame(
+				['date' => ['allday' => 0]],
+				$parser->parse(
+					$this->item(
+						'date',
+						['allday' => $value]
+					)
+				)->metadata
+			);
 		}
 		foreach (['sometimes', 0.5, new \stdClass(), null] as $value) {
 			$this->assertSame([], $parser->parse($this->item('date', ['allday' => $value]))->metadata);
@@ -77,12 +103,17 @@ final class XrmMetaParserBoundaryTest extends TestCase {
 
 	public function testTaskParserKeepsZeroExpenseAndNonzeroIntegerDoneFlag(): void {
 		$parser = new XrmTaskMetaParserAgentResource();
-		$result = $parser->parse($this->item('task', [
-			'expense' => false,
-			'done' => -1,
-			'start' => 'invalid',
-			'deadline' => '2026-02-30'
-		]));
+		$result = $parser->parse(
+			$this->item(
+				'task',
+				[
+					'expense' => false,
+					'done' => -1,
+					'start' => 'invalid',
+					'deadline' => '2026-02-30'
+				]
+			)
+		);
 		$this->assertSame(['task' => ['expense' => 0, 'done' => 1]], $result->metadata);
 	}
 
@@ -90,14 +121,44 @@ final class XrmMetaParserBoundaryTest extends TestCase {
 		$parser = new XrmAddressMetaParserAgentResource();
 		$result = $parser->parse($this->item('address', ['lat' => '-90', 'lng' => '180']));
 		$this->assertSame(['address' => ['lat' => -90.0, 'lng' => 180.0]], $result->metadata);
-		$this->assertSame([], $parser->parse($this->item('address', ['lat' => '-90.01', 'lng' => '180']))->metadata);
-		$this->assertSame([], $parser->parse($this->item('address', ['lat' => '-90', 'lng' => '180.01']))->metadata);
+		$this->assertSame(
+			[],
+			$parser->parse(
+				$this->item(
+					'address',
+					[
+						'lat' => '-90.01',
+						'lng' => '180'
+					]
+				)
+			)->metadata
+		);
+		$this->assertSame(
+			[],
+			$parser->parse(
+				$this->item(
+					'address',
+					[
+						'lat' => '-90',
+						'lng' => '180.01'
+					]
+				)
+			)->metadata
+		);
 	}
 
 	public function testContactParserValidatesBirthDateYearRangeAndLeapYears(): void {
 		$parser = new XrmContactMetaParserAgentResource();
 		foreach (['0999-12-31', '2025-02-29', '10000-01-01', '2026-02-30'] as $invalid) {
-			$this->assertSame([], $parser->parse($this->item('contact', ['dateofbirth' => $invalid]))->metadata);
+			$this->assertSame(
+				[],
+				$parser->parse(
+					$this->item(
+						'contact',
+						['dateofbirth' => $invalid]
+					)
+				)->metadata
+			);
 		}
 		$result = $parser->parse($this->item('contact', ['dateofbirth' => '2000-02-29']));
 		$this->assertSame('2000-02-29', $result->metadata['contact']['dateofbirth']);
@@ -106,12 +167,17 @@ final class XrmMetaParserBoundaryTest extends TestCase {
 
 	public function testProjectParserAcceptsScalarIdentifiersAndDateBoundaries(): void {
 		$parser = new XrmProjectMetaParserAgentResource();
-		$result = $parser->parse($this->item('project', [
-			'projid' => true,
-			'alias' => 7,
-			'start' => '1000-01-01',
-			'deadline' => '9999-12-31'
-		]));
+		$result = $parser->parse(
+			$this->item(
+				'project',
+				[
+					'projid' => true,
+					'alias' => 7,
+					'start' => '1000-01-01',
+					'deadline' => '9999-12-31'
+				]
+			)
+		);
 		$this->assertSame('1', $result->metadata['project']['projid']);
 		$this->assertSame('7', $result->metadata['project']['alias']);
 		$this->assertSame(strtotime('1000-01-01 UTC'), $result->metadata['project']['start_ts']);

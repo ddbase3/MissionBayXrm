@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -74,10 +75,12 @@ class XrmResourceMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromStructuredContent(): void {
 		$p = new XrmResourceMetaParserAgentResource('x5');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'resource'],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'resource'],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -85,12 +88,15 @@ class XrmResourceMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromMetadataFallback(): void {
 		$p = new XrmResourceMetaParserAgentResource('x6');
 
-		$item = $this->makeItem([
-			'type' => [],
-			'payload' => []
-		], [
-			'type_alias' => 'resource'
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => [],
+				'payload' => []
+			],
+			[
+				'type_alias' => 'resource'
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -107,16 +113,19 @@ class XrmResourceMetaParserAgentResourceTest extends TestCase {
 	public function testParseAddsQuotaAndUsedAndMergesResourceMetadataParserWins(): void {
 		$p = new XrmResourceMetaParserAgentResource('x8');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'resource'],
-			'payload' => [
-				'quota' => ' 100 ',
-				'used' => 50,
-				'keep' => 'ok'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'resource'],
+				'payload' => [
+					'quota' => ' 100 ',
+					'used' => 50,
+					'keep' => 'ok'
+				]
+			],
+			[
+				'resource' => ['quota' => 1, 'other' => 'x']
 			]
-		], [
-			'resource' => ['quota' => 1, 'other' => 'x']
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -124,13 +133,16 @@ class XrmResourceMetaParserAgentResourceTest extends TestCase {
 		$this->assertSame('', $out->text);
 		$this->assertSame([], $out->attachments);
 
-		$this->assertSame([
-			'resource' => [
-				'quota' => 100,
-				'other' => 'x',
-				'used' => 50
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'resource' => [
+					'quota' => 100,
+					'other' => 'x',
+					'used' => 50
+				]
+			],
+			$out->metadata
+		);
 
 		$this->assertIsArray($out->structured);
 		$this->assertSame('ok', $out->structured['payload']['keep']);
@@ -139,15 +151,18 @@ class XrmResourceMetaParserAgentResourceTest extends TestCase {
 	public function testParseDoesNotCreateResourceMetadataWhenValuesAreInvalidOrEmpty(): void {
 		$p = new XrmResourceMetaParserAgentResource('x9');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'resource'],
-			'payload' => [
-				'quota' => '',
-				'used' => '1.5'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'resource'],
+				'payload' => [
+					'quota' => '',
+					'used' => '1.5'
+				]
+			],
+			[
+				'keep_meta' => 'x'
 			]
-		], [
-			'keep_meta' => 'x'
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -157,34 +172,42 @@ class XrmResourceMetaParserAgentResourceTest extends TestCase {
 	public function testParseIntConversionRules(): void {
 		$p = new XrmResourceMetaParserAgentResource('x10');
 
-		$item1 = $this->makeItem([
-			'type' => ['alias' => 'resource'],
-			'payload' => ['quota' => true]
-		]);
+		$item1 = $this->makeItem(
+			[
+				'type' => ['alias' => 'resource'],
+				'payload' => ['quota' => true]
+			]
+		);
 
 		$out1 = $p->parse($item1);
 		$this->assertSame(['resource' => ['quota' => 1]], $out1->metadata);
 
-		$item2 = $this->makeItem([
-			'type' => ['alias' => 'resource'],
-			'payload' => ['used' => 2.4]
-		]);
+		$item2 = $this->makeItem(
+			[
+				'type' => ['alias' => 'resource'],
+				'payload' => ['used' => 2.4]
+			]
+		);
 
 		$out2 = $p->parse($item2);
 		$this->assertSame(['resource' => ['used' => 2]], $out2->metadata);
 
-		$item3 = $this->makeItem([
-			'type' => ['alias' => 'resource'],
-			'payload' => ['used' => 2.6]
-		]);
+		$item3 = $this->makeItem(
+			[
+				'type' => ['alias' => 'resource'],
+				'payload' => ['used' => 2.6]
+			]
+		);
 
 		$out3 = $p->parse($item3);
 		$this->assertSame(['resource' => ['used' => 3]], $out3->metadata);
 
-		$item4 = $this->makeItem([
-			'type' => ['alias' => 'resource'],
-			'payload' => ['quota' => ' -12 ']
-		]);
+		$item4 = $this->makeItem(
+			[
+				'type' => ['alias' => 'resource'],
+				'payload' => ['quota' => ' -12 ']
+			]
+		);
 
 		$out4 = $p->parse($item4);
 		$this->assertSame(['resource' => ['quota' => -12]], $out4->metadata);
@@ -205,11 +228,14 @@ class XrmResourceMetaParserAgentResourceTest extends TestCase {
 
 		$out = $p->parse($item);
 
-		$this->assertSame([
-			'resource' => [
-				'quota' => 9,
-				'used' => 0
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'resource' => [
+					'quota' => 9,
+					'used' => 0
+				]
+			],
+			$out->metadata
+		);
 	}
 }

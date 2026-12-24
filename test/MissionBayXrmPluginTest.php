@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test;
@@ -37,14 +38,20 @@ final class MissionBayXrmPluginTest extends TestCase {
 		$calls = [];
 
 		$container->method('set')
-			->willReturnCallback(function (string $name, $classDefinition, $flags) use (&$calls, $container) {
+			->willReturnCallback(
+				function (
+					string $name,
+					$classDefinition,
+					$flags
+				) use (&$calls, $container) {
 				$calls[] = [
 					'name' => $name,
 					'def' => $classDefinition,
 					'flags' => $flags
 				];
 				return $container;
-			});
+			}
+			);
 
 		$plugin = new MissionBayXrmPlugin($container);
 		$plugin->init();
@@ -54,11 +61,14 @@ final class MissionBayXrmPluginTest extends TestCase {
 		$this->assertSame(MissionBayXrmPlugin::getName(), $calls[0]['name']);
 		$this->assertSame(IContainer::SHARED, $calls[0]['flags']);
 		$this->assertSame($plugin, $calls[0]['def']);
-		$this->assertSame([
-			\Base3\MissionBayXrm\Provider\XrmEntryContentProvider::class,
-			\Base3\MissionBayXrm\EmbeddingFilter\XrmEntryTypeEmbeddingFilterCriterion::class,
-			\Base3\MissionBayXrm\Retrieval\XrmRetrievalCollectionDefinition::class
-		], array_column(array_slice($calls, 1), 'name'));
+		$this->assertSame(
+			[
+				\Base3\MissionBayXrm\Provider\XrmEntryContentProvider::class,
+				\Base3\MissionBayXrm\EmbeddingFilter\XrmEntryTypeEmbeddingFilterCriterion::class,
+				\Base3\MissionBayXrm\Retrieval\XrmRetrievalCollectionDefinition::class
+			],
+			array_column(array_slice($calls, 1), 'name')
+		);
 		foreach (array_slice($calls, 1) as $call) {
 			$this->assertSame(IContainer::SHARED | IContainer::NOOVERWRITE, $call['flags']);
 			$this->assertInstanceOf(\Closure::class, $call['def']);

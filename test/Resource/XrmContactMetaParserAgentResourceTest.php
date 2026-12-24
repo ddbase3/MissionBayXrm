@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -74,10 +75,12 @@ class XrmContactMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromStructuredContent(): void {
 		$p = new XrmContactMetaParserAgentResource('x5');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'contact'],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'contact'],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -85,12 +88,15 @@ class XrmContactMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromMetadataFallback(): void {
 		$p = new XrmContactMetaParserAgentResource('x6');
 
-		$item = $this->makeItem([
-			'type' => [],
-			'payload' => []
-		], [
-			'type_alias' => 'contact'
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => [],
+				'payload' => []
+			],
+			[
+				'type_alias' => 'contact'
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -98,10 +104,12 @@ class XrmContactMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsIsCaseInsensitiveAndTrimsAlias(): void {
 		$p = new XrmContactMetaParserAgentResource('x7');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => '  CoNtAcT  '],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => '  CoNtAcT  '],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -118,16 +126,19 @@ class XrmContactMetaParserAgentResourceTest extends TestCase {
 	public function testParseAddsFirstnameLastnameAndNormalizesDobAndAddsBirthTs(): void {
 		$p = new XrmContactMetaParserAgentResource('x9');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'contact'],
-			'payload' => [
-				'firstname' => '  Ada ',
-				'lastname' => ' Lovelace  ',
-				'dateofbirth' => '1980-02-03'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'contact'],
+				'payload' => [
+					'firstname' => '  Ada ',
+					'lastname' => ' Lovelace  ',
+					'dateofbirth' => '1980-02-03'
+				]
+			],
+			[
+				'contact' => ['firstname' => 'Old', 'keep' => 'x']
 			]
-		], [
-			'contact' => ['firstname' => 'Old', 'keep' => 'x']
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -144,7 +155,13 @@ class XrmContactMetaParserAgentResourceTest extends TestCase {
 		$this->assertSame('1980-02-03', $contact['dateofbirth']);
 
 		// birth_ts should be a valid integer timestamp in UTC at midnight.
-		$expected = (new \DateTimeImmutable('1980-02-03', new \DateTimeZone('UTC')))->setTime(0, 0)->getTimestamp();
+		$expected = (new \DateTimeImmutable(
+			'1980-02-03',
+			new \DateTimeZone('UTC')
+		))->setTime(
+			0,
+			0
+		)->getTimestamp();
 		$this->assertSame($expected, $contact['birth_ts']);
 
 		// Existing keys should remain.
@@ -154,32 +171,39 @@ class XrmContactMetaParserAgentResourceTest extends TestCase {
 	public function testParseOmitsDobAndBirthTsWhenDobIsInvalid(): void {
 		$p = new XrmContactMetaParserAgentResource('x10');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'contact'],
-			'payload' => [
-				'firstname' => 'Ada',
-				'dateofbirth' => '03.02.1980'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'contact'],
+				'payload' => [
+					'firstname' => 'Ada',
+					'dateofbirth' => '03.02.1980'
+				]
 			]
-		]);
+		);
 
 		$out = $p->parse($item);
 
-		$this->assertSame([
-			'contact' => [
-				'firstname' => 'Ada'
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'contact' => [
+					'firstname' => 'Ada'
+				]
+			],
+			$out->metadata
+		);
 	}
 
 	public function testParseOmitsDobWhenDateDoesNotExist(): void {
 		$p = new XrmContactMetaParserAgentResource('x11');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'contact'],
-			'payload' => [
-				'dateofbirth' => '2020-02-31'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'contact'],
+				'payload' => [
+					'dateofbirth' => '2020-02-31'
+				]
 			]
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -189,16 +213,19 @@ class XrmContactMetaParserAgentResourceTest extends TestCase {
 	public function testParseDoesNotCreateContactMetadataWhenAllExtractedValuesAreEmpty(): void {
 		$p = new XrmContactMetaParserAgentResource('x12');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'contact'],
-			'payload' => [
-				'firstname' => '   ',
-				'lastname' => '',
-				'dateofbirth' => '   '
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'contact'],
+				'payload' => [
+					'firstname' => '   ',
+					'lastname' => '',
+					'dateofbirth' => '   '
+				]
+			],
+			[
+				'keep_meta' => 'x'
 			]
-		], [
-			'keep_meta' => 'x'
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -227,7 +254,13 @@ class XrmContactMetaParserAgentResourceTest extends TestCase {
 		$this->assertSame('1', $contact['lastname']);
 		$this->assertSame('2000-01-02', $contact['dateofbirth']);
 
-		$expected = (new \DateTimeImmutable('2000-01-02', new \DateTimeZone('UTC')))->setTime(0, 0)->getTimestamp();
+		$expected = (new \DateTimeImmutable(
+			'2000-01-02',
+			new \DateTimeZone('UTC')
+		))->setTime(
+			0,
+			0
+		)->getTimestamp();
 		$this->assertSame($expected, $contact['birth_ts']);
 	}
 }

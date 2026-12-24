@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Retrieval;
@@ -30,15 +31,24 @@ use Base3\MissionBay\Retrieval\DefaultRetrievalCollectionDefinition;
 use Base3\MissionBay\Retrieval\Phonetic\ColognePhoneticEncoder;
 use Base3\MissionBay\Retrieval\Phonetic\SoundexPhoneticEncoder;
 
-/** XRM metadata and multilingual retrieval representations on the generic collection schema. */
+/**
+ * XRM metadata and multilingual retrieval representations on the generic collection schema.
+ */
 final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSchema, IRetrievalCollectionReadAccess {
 
 	private const META_TYPES = [
-		'entry_uuid' => 'keyword', 'entry_id' => 'integer', 'type_alias' => 'keyword',
-		'public' => 'integer', 'archive' => 'integer', 'name' => 'text',
-		'created' => 'datetime', 'changed' => 'datetime',
-		'tags' => 'keyword', 'allocs' => 'integer',
-		'users' => 'integer', 'groups' => 'integer'
+		'entry_uuid' => 'keyword',
+		'entry_id' => 'integer',
+		'type_alias' => 'keyword',
+		'public' => 'integer',
+		'archive' => 'integer',
+		'name' => 'text',
+		'created' => 'datetime',
+		'changed' => 'datetime',
+		'tags' => 'keyword',
+		'allocs' => 'integer',
+		'users' => 'integer',
+		'groups' => 'integer'
 	];
 
 	public function __construct(
@@ -90,7 +100,14 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 				'phrase_matching' => true
 			]
 		];
-		foreach (['text', 'entry_uuid', 'type_alias', 'name', 'created', 'changed'] as $field) $schema[$field]['output_schema'] = ['type' => 'string'];
+		foreach ([
+			'text',
+			'entry_uuid',
+			'type_alias',
+			'name',
+			'created',
+			'changed'
+		] as $field) $schema[$field]['output_schema'] = ['type' => 'string'];
 		foreach (['entry_id', 'archive'] as $field) $schema[$field]['output_schema'] = ['type' => 'integer'];
 		$schema['entry_uuid']['output_schema']['pattern'] = '^[0-9A-F]{32}$';
 		$schema['entry_id']['output_schema']['minimum'] = 1;
@@ -103,12 +120,40 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 	public function getAgentFilterSchema(string $collectionKey): array {
 		$schema = $this->base->getAgentFilterSchema($collectionKey);
 		foreach (['entry_uuid', 'type_alias', 'tags'] as $field) {
-			$schema[$field] = ['type' => 'keyword', 'operators' => ['eq', 'in'], 'description' => 'Exact indexed XRM ' . $field . ' value.'];
+			$schema[$field] = [
+				'type' => 'keyword',
+				'operators' => [
+					'eq',
+					'in'
+				],
+				'description' => 'Exact indexed XRM ' . $field . ' value.'
+			];
 		}
-		$schema['entry_id'] = ['type' => 'integer', 'operators' => ['eq', 'in'], 'description' => 'Native XRM entry ID. Use xrm_get with entry_ids or xrm_relations with source_ids; use IDs returned by xrm_search as an in filter here.'];
+		$schema['entry_id'] = [
+			'type' => 'integer',
+			'operators' => [
+				'eq',
+				'in'
+			],
+			'description' => 'Native XRM entry ID. Use xrm_get with entry_ids or xrm_relations with source_ids; use IDs returned by xrm_search as an in filter here.'
+		];
 		$schema['entry_uuid']['description'] = 'Native uppercase 32-character XRM UUID; identical to xrm_get and xrm_search entry_uuid.';
-		$schema['archive'] = ['type' => 'integer', 'operators' => ['eq', 'in'], 'description' => 'Native archive flag: 0 active, 1 archived.'];
-		$schema['allocs'] = ['type' => 'integer', 'operators' => ['eq', 'in'], 'description' => 'Native XRM peer entry IDs. Matches entries directly connected to any supplied ID.'];
+		$schema['archive'] = [
+			'type' => 'integer',
+			'operators' => [
+				'eq',
+				'in'
+			],
+			'description' => 'Native archive flag: 0 active, 1 archived.'
+		];
+		$schema['allocs'] = [
+			'type' => 'integer',
+			'operators' => [
+				'eq',
+				'in'
+			],
+			'description' => 'Native XRM peer entry IDs. Matches entries directly connected to any supplied ID.'
+		];
 		$schema['name'] = [
 			'type' => 'text',
 			'operators' => ['text', 'phrase'],
@@ -134,7 +179,20 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 	}
 
 	public function getAgentContextFields(string $collectionKey): array {
-		return array_merge($this->base->getAgentContextFields($collectionKey), ['entry_uuid', 'entry_id', 'type_alias', 'name', 'created', 'changed', 'tags', 'allocs', 'archive']);
+		return array_merge(
+			$this->base->getAgentContextFields($collectionKey),
+			[
+				'entry_uuid',
+				'entry_id',
+				'type_alias',
+				'name',
+				'created',
+				'changed',
+				'tags',
+				'allocs',
+				'archive'
+			]
+		);
 	}
 
 	public function getContextSchema(string $collectionKey): array {
@@ -150,8 +208,25 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 	public function validate(RetrievalIndexItem $item): void {
 		$this->base->validate($item);
 		$meta = $item->metadata;
-		if (!in_array($meta['public'] ?? null, [0, 1], true) || !in_array($meta['archive'] ?? null, [0, 1], true)
-			|| !is_string($meta['entry_uuid'] ?? null) || !preg_match('/^[0-9A-F]{32}$/D', $meta['entry_uuid'])
+		if (!in_array(
+			$meta['public'] ?? null,
+			[
+				0,
+				1
+			],
+			true
+		) || !in_array(
+			$meta['archive'] ?? null,
+			[
+				0,
+				1
+			],
+			true
+		)
+			|| !is_string($meta['entry_uuid'] ?? null) || !preg_match(
+				'/^[0-9A-F]{32}$/D',
+				$meta['entry_uuid']
+			)
 			|| !is_int($meta['entry_id'] ?? null) || $meta['entry_id'] <= 0
 			|| !is_string($meta['type_alias'] ?? null) || trim($meta['type_alias']) === '') {
 			throw new \RuntimeException('XRM index items require a valid native entry identity and archive state.');
@@ -189,7 +264,9 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 		return array_intersect_key($payload, array_flip($this->getAgentContextFields($collectionKey)));
 	}
 
-	/** @return array<string,mixed> */
+	/**
+	 * @return array<string,mixed>
+	 */
 	private function phraseTextIndex(): array {
 		return [
 			'type' => 'text',
@@ -203,7 +280,9 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 		];
 	}
 
-	/** @return array<string,mixed> */
+	/**
+	 * @return array<string,mixed>
+	 */
 	private function languageNeutralBm25Options(): array {
 		return [
 			'stemmer' => ['type' => 'none'],
@@ -217,7 +296,12 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 		$this->base->getBackendCollectionName($collectionKey);
 		// Memora's own query extensions recognize this exact native permission.
 		// Even for entry administrators, every candidate still needs entry/view.
-		if ($this->authorization->decide(new AuthorizationRequest('base3', Permission::for('entry', 'admin')))->isAllowed()) {
+		if ($this->authorization->decide(
+			new AuthorizationRequest(
+				'base3',
+				Permission::for('entry', 'admin')
+			)
+		)->isAllowed()) {
 			return null;
 		}
 		$users = $this->roles->getCurrentUserIds();
@@ -239,7 +323,15 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 			if (!is_int($id) || $id <= 0 || ($payload['collection_key'] ?? null) !== $collectionKey
 				|| !is_string($uuid) || preg_match('/^[0-9A-F]{32}$/D', $uuid) !== 1) continue;
 			$entries[$key] = $id;
-			$requests[$id] ??= new AuthorizationRequest('xrm', Permission::for('entry', 'view'), new ResourceReference('xrm', 'entry', $id));
+			$requests[$id] ??= new AuthorizationRequest(
+				'xrm',
+				Permission::for('entry', 'view'),
+				new ResourceReference(
+					'xrm',
+					'entry',
+					$id
+				)
+			);
 		}
 		if ($requests === []) return [];
 		$decisions = $this->authorization->decideMany($requests);

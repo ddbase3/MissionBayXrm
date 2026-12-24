@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -74,10 +75,12 @@ class XrmProjectMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromStructuredContent(): void {
 		$p = new XrmProjectMetaParserAgentResource('x5');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'project'],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'project'],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -85,12 +88,15 @@ class XrmProjectMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromMetadataFallback(): void {
 		$p = new XrmProjectMetaParserAgentResource('x6');
 
-		$item = $this->makeItem([
-			'type' => [],
-			'payload' => []
-		], [
-			'type_alias' => 'project'
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => [],
+				'payload' => []
+			],
+			[
+				'type_alias' => 'project'
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -107,18 +113,21 @@ class XrmProjectMetaParserAgentResourceTest extends TestCase {
 	public function testParseAddsProjIdAliasAndTimestampsAndMergesProjectMetadataParserWins(): void {
 		$p = new XrmProjectMetaParserAgentResource('x8');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'project'],
-			'payload' => [
-				'projid' => '  P-42 ',
-				'alias' => '  Alpha  ',
-				'start' => '2020-01-02',
-				'deadline' => '2020-02-03',
-				'keep' => 'ok'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'project'],
+				'payload' => [
+					'projid' => '  P-42 ',
+					'alias' => '  Alpha  ',
+					'start' => '2020-01-02',
+					'deadline' => '2020-02-03',
+					'keep' => 'ok'
+				]
+			],
+			[
+				'project' => ['alias' => 'OLD', 'other' => 'x']
 			]
-		], [
-			'project' => ['alias' => 'OLD', 'other' => 'x']
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -126,18 +135,27 @@ class XrmProjectMetaParserAgentResourceTest extends TestCase {
 		$this->assertSame('', $out->text);
 		$this->assertSame([], $out->attachments);
 
-		$expectedStart = (new \DateTimeImmutable('2020-01-02 00:00:00', new \DateTimeZone('UTC')))->getTimestamp();
-		$expectedDeadline = (new \DateTimeImmutable('2020-02-03 00:00:00', new \DateTimeZone('UTC')))->getTimestamp();
+		$expectedStart = (new \DateTimeImmutable(
+			'2020-01-02 00:00:00',
+			new \DateTimeZone('UTC')
+		))->getTimestamp();
+		$expectedDeadline = (new \DateTimeImmutable(
+			'2020-02-03 00:00:00',
+			new \DateTimeZone('UTC')
+		))->getTimestamp();
 
-		$this->assertSame([
-			'project' => [
-				'alias' => 'Alpha',
-				'other' => 'x',
-				'projid' => 'P-42',
-				'start_ts' => $expectedStart,
-				'deadline_ts' => $expectedDeadline
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'project' => [
+					'alias' => 'Alpha',
+					'other' => 'x',
+					'projid' => 'P-42',
+					'start_ts' => $expectedStart,
+					'deadline_ts' => $expectedDeadline
+				]
+			],
+			$out->metadata
+		);
 
 		$this->assertIsArray($out->structured);
 		$this->assertSame('ok', $out->structured['payload']['keep']);
@@ -146,17 +164,20 @@ class XrmProjectMetaParserAgentResourceTest extends TestCase {
 	public function testParseOmitsInvalidDatesAndDoesNotCreateProjectMetadataWhenAllValuesEmpty(): void {
 		$p = new XrmProjectMetaParserAgentResource('x9');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'project'],
-			'payload' => [
-				'projid' => '   ',
-				'alias' => '',
-				'start' => '2020-02-31',
-				'deadline' => 'not-a-date'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'project'],
+				'payload' => [
+					'projid' => '   ',
+					'alias' => '',
+					'start' => '2020-02-31',
+					'deadline' => 'not-a-date'
+				]
+			],
+			[
+				'keep_meta' => 'x'
 			]
-		], [
-			'keep_meta' => 'x'
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -180,16 +201,25 @@ class XrmProjectMetaParserAgentResourceTest extends TestCase {
 
 		$out = $p->parse($item);
 
-		$expectedStart = (new \DateTimeImmutable('2000-01-02 00:00:00', new \DateTimeZone('UTC')))->getTimestamp();
-		$expectedDeadline = (new \DateTimeImmutable('2000-01-03 00:00:00', new \DateTimeZone('UTC')))->getTimestamp();
+		$expectedStart = (new \DateTimeImmutable(
+			'2000-01-02 00:00:00',
+			new \DateTimeZone('UTC')
+		))->getTimestamp();
+		$expectedDeadline = (new \DateTimeImmutable(
+			'2000-01-03 00:00:00',
+			new \DateTimeZone('UTC')
+		))->getTimestamp();
 
-		$this->assertSame([
-			'project' => [
-				'projid' => '123',
-				'alias' => '1',
-				'start_ts' => $expectedStart,
-				'deadline_ts' => $expectedDeadline
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'project' => [
+					'projid' => '123',
+					'alias' => '1',
+					'start_ts' => $expectedStart,
+					'deadline_ts' => $expectedDeadline
+				]
+			],
+			$out->metadata
+		);
 	}
 }

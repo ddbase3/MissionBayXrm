@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -74,10 +75,12 @@ class XrmAccountMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromStructuredContent(): void {
 		$p = new XrmAccountMetaParserAgentResource('x5');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'account'],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'account'],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -85,12 +88,15 @@ class XrmAccountMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromMetadataFallback(): void {
 		$p = new XrmAccountMetaParserAgentResource('x6');
 
-		$item = $this->makeItem([
-			'type' => [],
-			'payload' => []
-		], [
-			'type_alias' => 'account'
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => [],
+				'payload' => []
+			],
+			[
+				'type_alias' => 'account'
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -98,10 +104,12 @@ class XrmAccountMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsIsCaseInsensitiveAndTrimsAlias(): void {
 		$p = new XrmAccountMetaParserAgentResource('x7');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => '  AcCoUnT  '],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => '  AcCoUnT  '],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -118,22 +126,25 @@ class XrmAccountMetaParserAgentResourceTest extends TestCase {
 	public function testParseAddsAccountTypeToMetadataAndRemovesSensitivePayloadFields(): void {
 		$p = new XrmAccountMetaParserAgentResource('x9');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'account'],
-			'payload' => [
-				'accounttype' => '  Premium  ',
-				'description' => 'secret',
-				'data0' => 'x0',
-				'data1' => 'x1',
-				'data2' => 'x2',
-				'data3' => 'x3',
-				'data4' => 'x4',
-				'keep' => 'ok'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'account'],
+				'payload' => [
+					'accounttype' => '  Premium  ',
+					'description' => 'secret',
+					'data0' => 'x0',
+					'data1' => 'x1',
+					'data2' => 'x2',
+					'data3' => 'x3',
+					'data4' => 'x4',
+					'keep' => 'ok'
+				]
+			],
+			[
+				'account' => ['accounttype' => 'OldValue', 'keep_meta' => 'm1'],
+				'type_alias' => 'account'
 			]
-		], [
-			'account' => ['accounttype' => 'OldValue', 'keep_meta' => 'm1'],
-			'type_alias' => 'account'
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -143,10 +154,13 @@ class XrmAccountMetaParserAgentResourceTest extends TestCase {
 
 		$this->assertIsArray($out->metadata);
 		$this->assertArrayHasKey('account', $out->metadata);
-		$this->assertSame([
-			'accounttype' => 'Premium',
-			'keep_meta' => 'm1'
-		], $out->metadata['account']);
+		$this->assertSame(
+			[
+				'accounttype' => 'Premium',
+				'keep_meta' => 'm1'
+			],
+			$out->metadata['account']
+		);
 
 		$this->assertIsArray($out->structured);
 		$this->assertArrayHasKey('payload', $out->structured);
@@ -168,17 +182,20 @@ class XrmAccountMetaParserAgentResourceTest extends TestCase {
 	public function testParseDoesNotCreateAccountMetadataWhenAccountTypeIsMissingOrEmpty(): void {
 		$p = new XrmAccountMetaParserAgentResource('x10');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'account'],
-			'payload' => [
-				'accounttype' => '   ',
-				'description' => 'secret',
-				'data0' => 'x0',
-				'keep' => 'ok'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'account'],
+				'payload' => [
+					'accounttype' => '   ',
+					'description' => 'secret',
+					'data0' => 'x0',
+					'keep' => 'ok'
+				]
+			],
+			[
+				'account' => ['keep_meta' => 'm1']
 			]
-		], [
-			'account' => ['keep_meta' => 'm1']
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -218,25 +235,31 @@ class XrmAccountMetaParserAgentResourceTest extends TestCase {
 	public function testParseMergesAccountMetadataAndParserWinsOnConflicts(): void {
 		$p = new XrmAccountMetaParserAgentResource('x12');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'account'],
-			'payload' => [
-				'accounttype' => 'New'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'account'],
+				'payload' => [
+					'accounttype' => 'New'
+				]
+			],
+			[
+				'account' => [
+					'accounttype' => 'Old',
+					'other' => 'x'
+				]
 			]
-		], [
-			'account' => [
-				'accounttype' => 'Old',
-				'other' => 'x'
-			]
-		]);
+		);
 
 		$out = $p->parse($item);
 
-		$this->assertSame([
-			'account' => [
-				'accounttype' => 'New',
-				'other' => 'x'
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'account' => [
+					'accounttype' => 'New',
+					'other' => 'x'
+				]
+			],
+			$out->metadata
+		);
 	}
 }

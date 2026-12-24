@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm;
@@ -48,29 +49,49 @@ class MissionBayXrmPlugin implements IPlugin, ICheck {
 	public function init() {
 		$this->container
 			->set(self::getName(), $this, IContainer::SHARED)
-			->set(XrmEntryContentProvider::class, fn($c) => new XrmEntryContentProvider(
-				$c->get(IMemoraInventoryReader::class),
-				$c->get(IMemoraInventoryGrantReader::class),
-				$c->get(IEntityTagService::class),
-				$c->get(IEntityRelationService::class)
-			), IContainer::SHARED | IContainer::NOOVERWRITE)
-			->set(XrmEntryTypeEmbeddingFilterCriterion::class, fn($c) => new XrmEntryTypeEmbeddingFilterCriterion(
-				$c->get(IEntityStructureService::class),
-				$c->get(XrmEntryContentProvider::class)
-			), IContainer::SHARED | IContainer::NOOVERWRITE)
-			->set(XrmIncludeTagsEmbeddingFilterCriterion::class, fn($c) => new XrmIncludeTagsEmbeddingFilterCriterion(
-				$c->get(IEntityTagService::class),
-				$c->get(XrmEntryContentProvider::class)
-			), IContainer::SHARED | IContainer::NOOVERWRITE)
-			->set(XrmExcludeTagsEmbeddingFilterCriterion::class, fn($c) => new XrmExcludeTagsEmbeddingFilterCriterion(
-				$c->get(IEntityTagService::class),
-				$c->get(XrmEntryContentProvider::class)
-			), IContainer::SHARED | IContainer::NOOVERWRITE)
-			->set(XrmRetrievalCollectionDefinition::class, fn($c) => new XrmRetrievalCollectionDefinition(
-				$c->get(DefaultRetrievalCollectionDefinition::class),
-				$c->get(IMemoraRoleResolver::class),
-				$c->get(IAuthorizationService::class)
-			), IContainer::SHARED | IContainer::NOOVERWRITE);
+			->set(
+				XrmEntryContentProvider::class,
+				fn($c) => new XrmEntryContentProvider(
+					$c->get(IMemoraInventoryReader::class),
+					$c->get(IMemoraInventoryGrantReader::class),
+					$c->get(IEntityTagService::class),
+					$c->get(IEntityRelationService::class)
+				),
+				IContainer::SHARED | IContainer::NOOVERWRITE
+			)
+			->set(
+				XrmEntryTypeEmbeddingFilterCriterion::class,
+				fn($c) => new XrmEntryTypeEmbeddingFilterCriterion(
+					$c->get(IEntityStructureService::class),
+					$c->get(XrmEntryContentProvider::class)
+				),
+				IContainer::SHARED | IContainer::NOOVERWRITE
+			)
+			->set(
+				XrmIncludeTagsEmbeddingFilterCriterion::class,
+				fn($c) => new XrmIncludeTagsEmbeddingFilterCriterion(
+					$c->get(IEntityTagService::class),
+					$c->get(XrmEntryContentProvider::class)
+				),
+				IContainer::SHARED | IContainer::NOOVERWRITE
+			)
+			->set(
+				XrmExcludeTagsEmbeddingFilterCriterion::class,
+				fn($c) => new XrmExcludeTagsEmbeddingFilterCriterion(
+					$c->get(IEntityTagService::class),
+					$c->get(XrmEntryContentProvider::class)
+				),
+				IContainer::SHARED | IContainer::NOOVERWRITE
+			)
+			->set(
+				XrmRetrievalCollectionDefinition::class,
+				fn($c) => new XrmRetrievalCollectionDefinition(
+					$c->get(DefaultRetrievalCollectionDefinition::class),
+					$c->get(IMemoraRoleResolver::class),
+					$c->get(IAuthorizationService::class)
+				),
+				IContainer::SHARED | IContainer::NOOVERWRITE
+			);
 	}
 
 	// Implementation of ICheck

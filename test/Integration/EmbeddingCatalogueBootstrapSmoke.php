@@ -1,5 +1,20 @@
 <?php declare(strict_types=1);
 
+/***********************************************************************
+ * This file is part of MissionBayXrm for BASE3 Framework.
+ *
+ * MissionBayXrm integrates XRM content with MissionBay agent workflows.
+ * Its pipeline indexes XRM sysentries into a vector database.
+ * Incremental updates, deduplication and deletions are coordinated.
+ *
+ * Developed by Daniel Dahme
+ * Licensed under GPL-3.0-or-later
+ * https://www.gnu.org/licenses/gpl-3.0.en.html
+ *
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
+ **********************************************************************/
+
 use Base3\Core\ModuleRegistry;
 use Base3\Core\PluginClassMap;
 use Base3\Core\ServiceLocator;
@@ -41,10 +56,12 @@ use Base3\MissionBayXrm\Test\Integration\EmbeddingRefreshTestState;
 $root = dirname(__DIR__, 4);
 $tmp = sys_get_temp_dir() . '/base3-embedding-catalogue-' . bin2hex(random_bytes(8));
 if (!mkdir($tmp, 0700)) throw new RuntimeException('Cannot create isolated test directory.');
-register_shutdown_function(static function() use ($tmp): void {
+register_shutdown_function(
+	static function() use ($tmp): void {
 	foreach (glob($tmp . '/*') as $file) unlink($file);
 	rmdir($tmp);
-});
+}
+);
 define('DIR_PLUGIN', $root . '/plugin/');
 define('DIR_TMP', $tmp . '/');
 require_once $root . '/bootstrap/Autoloader.php';
@@ -61,7 +78,10 @@ function bootstrap(EmbeddingOrchestratorConfigAdminDisplay $display): array {
 }
 function choices(array $response, string $criterion): array {
 	foreach ($response['criteria'] as $row) {
-		if ($row['id'] === $criterion) return array_column($row['schema']['properties']['values']['items']['oneOf'], 'const');
+		if ($row['id'] === $criterion) return array_column(
+			$row['schema']['properties']['values']['items']['oneOf'],
+			'const'
+		);
 	}
 	throw new RuntimeException('Missing criterion: ' . $criterion);
 }
@@ -85,10 +105,28 @@ foreach ([IMvcView::class, IAssetResolver::class, ILinkTargetService::class, IUs
 }
 $database = new EmbeddingRefreshTestQueueDatabase();
 $container->set(IDatabase::class, $database, IContainer::SHARED);
-$settings = new ConversationSettingsStoreDouble([
-	'retrieval-collection' => ['xrm' => ['backend_collection' => 'base3xrm', 'embedding_service' => 'e', 'vector_store_service' => 'v', 'definition' => XrmRetrievalCollectionDefinition::getName()]],
-	'embedding-orchestrator' => ['xrm' => ['embedding_preset' => 'e', 'vector_store_preset' => 'v', 'collection_key' => 'xrm', 'filters' => [], 'enabled' => false, 'label' => 'XRM']]
-]);
+$settings = new ConversationSettingsStoreDouble(
+	[
+		'retrieval-collection' => [
+			'xrm' => [
+				'backend_collection' => 'base3xrm',
+				'embedding_service' => 'e',
+				'vector_store_service' => 'v',
+				'definition' => XrmRetrievalCollectionDefinition::getName()
+			]
+		],
+		'embedding-orchestrator' => [
+			'xrm' => [
+				'embedding_preset' => 'e',
+				'vector_store_preset' => 'v',
+				'collection_key' => 'xrm',
+				'filters' => [],
+				'enabled' => false,
+				'label' => 'XRM'
+			]
+		]
+	]
+);
 $container->set(ISettingsStore::class, $settings, IContainer::SHARED);
 (new MissionBayPlugin($container))->init();
 (new MemoraPlugin($container))->init();
@@ -99,27 +137,88 @@ $map->generate(true);
 $display = $map->instantiate(EmbeddingOrchestratorConfigAdminDisplay::class);
 
 $validTypes = [['id' => 2, 'alias' => 'text'], ['id' => 3, 'alias' => 'project'], ['id' => 4, 'alias' => 'text']];
-$native->typeCatalogue = [...$validTypes, ['id' => 1, 'alias' => ''], ['id' => 5, 'alias' => '  '], ['id' => 6, 'alias' => null]];
+$native->typeCatalogue = [
+	...$validTypes,
+	[
+		'id' => 1,
+		'alias' => ''
+	],
+	[
+		'id' => 5,
+		'alias' => '  '
+	],
+	[
+		'id' => 6,
+		'alias' => null
+	]
+];
 $response = bootstrap($display);
 check($response['ok'] === true, 'Bootstrap failed for empty native type aliases.');
-check(choices($response, XrmEntryTypeEmbeddingFilterCriterion::getName()) === ['project', 'text'], 'Type choices must be sorted, unique and nonempty.');
-check($response['rows'][0]['id'] === 'xrm' && $response['rows'][0]['enabled'] === false, 'Existing orchestrator configuration lost.');
-check($response['collections'] === [['key' => 'xrm', 'backend_collection' => 'base3xrm', 'source_system' => 'xrm']], 'Existing collection lost.');
+check(
+	choices(
+		$response,
+		XrmEntryTypeEmbeddingFilterCriterion::getName()
+	) === [
+		'project',
+		'text'
+	],
+	'Type choices must be sorted, unique and nonempty.'
+);
+check(
+	$response['rows'][0]['id'] === 'xrm' && $response['rows'][0]['enabled'] === false,
+	'Existing orchestrator configuration lost.'
+);
+check(
+	$response['collections'] === [
+		[
+			'key' => 'xrm',
+			'backend_collection' => 'base3xrm',
+			'source_system' => 'xrm'
+		]
+	],
+	'Existing collection lost.'
+);
 check(strlen($response['csrf']) === 64, 'Missing existing CSRF token.');
-check($response['progress_error'] === false && $response['rows'][0]['progress']['total'] === 0, 'Existing empty inventory status lost.');
+check(
+	$response['progress_error'] === false && $response['rows'][0]['progress']['total'] === 0,
+	'Existing empty inventory status lost.'
+);
 
-$native->tagCatalogue = [['tag' => 'z'], ['tag' => ' base3 '], ['tag' => 'base3'], ['tag' => ''], ['tag' => '  '], ['tag' => null]];
+$native->tagCatalogue = [
+	['tag' => 'z'],
+	['tag' => ' base3 '],
+	['tag' => 'base3'],
+	['tag' => ''],
+	['tag' => '  '],
+	['tag' => null]
+];
 $response = bootstrap($display);
 check($response['ok'] === true, 'Bootstrap failed for empty native tag names.');
-foreach ([XrmIncludeTagsEmbeddingFilterCriterion::getName(), XrmExcludeTagsEmbeddingFilterCriterion::getName()] as $criterion) {
-	check(choices($response, $criterion) === ['base3', 'z'], 'Tag choices must match native nonempty tag normalization.');
+foreach ([
+	XrmIncludeTagsEmbeddingFilterCriterion::getName(),
+	XrmExcludeTagsEmbeddingFilterCriterion::getName()
+] as $criterion) {
+	check(
+		choices(
+			$response,
+			$criterion
+		) === [
+			'base3',
+			'z'
+		],
+		'Tag choices must match native nonempty tag normalization.'
+	);
 }
 
 $native->typeCatalogue = [['id' => 1, 'alias' => null]];
 $native->tagCatalogue = [['tag' => '']];
 $response = bootstrap($display);
 check($response['ok'] === true, 'A successful catalogue without selectable values must not break the grid.');
-foreach ([XrmEntryTypeEmbeddingFilterCriterion::getName(), XrmIncludeTagsEmbeddingFilterCriterion::getName(), XrmExcludeTagsEmbeddingFilterCriterion::getName()] as $criterion) {
+foreach ([
+	XrmEntryTypeEmbeddingFilterCriterion::getName(),
+	XrmIncludeTagsEmbeddingFilterCriterion::getName(),
+	XrmExcludeTagsEmbeddingFilterCriterion::getName()
+] as $criterion) {
 	check(choices($response, $criterion) === [], 'Empty catalogue manufactured an option.');
 }
 
@@ -145,17 +244,43 @@ try {
 } catch (InvalidArgumentException $e) {
 	check(true, 'Blank configured types remain invalid.');
 }
-$native->entries = [22 => ['id' => 22, 'type_id' => 2, 'uuid' => str_repeat('A', 16), 'etag' => str_repeat('B', 16), 'type' => '', 'archive' => 0, 'created' => '2026-12-08 10:00:00', 'changed' => '2026-12-08 10:00:00']];
+$native->entries = [
+	22 => [
+		'id' => 22,
+		'type_id' => 2,
+		'uuid' => str_repeat(
+			'A',
+			16
+		),
+		'etag' => str_repeat(
+			'B',
+			16
+		),
+		'type' => '',
+		'archive' => 0,
+		'created' => '2026-12-08 10:00:00',
+		'changed' => '2026-12-08 10:00:00'
+	]
+];
 try {
 	$container->get(XrmEntryContentProvider::class)->fetchUnitBySourceIntId(22);
 	throw new LogicException('Invalid inventory entry accepted.');
 } catch (RuntimeException $e) {
-	check($e->getMessage() === 'Native XRM entry type unavailable for entry ID 22.', 'Expected the actual invalid inventory type error.');
+	check(
+		$e->getMessage() === 'Native XRM entry type unavailable for entry ID 22.',
+		'Expected the actual invalid inventory type error.'
+	);
 }
 $auth->decision = AuthorizationDecision::deny();
 $before = count($native->queries);
 check($display->getOutput('json') === '' && http_response_code() === 403, 'Existing authorization was bypassed.');
 check(count($native->queries) === $before, 'Denied bootstrap must not read the native catalogue.');
 check($database->writes === [], 'Bootstrap must not mutate the queue.');
-check($settings->get('embedding-orchestrator', 'xrm')['enabled'] === false, 'Bootstrap must not enable an orchestrator.');
+check(
+	$settings->get(
+		'embedding-orchestrator',
+		'xrm'
+	)['enabled'] === false,
+	'Bootstrap must not enable an orchestrator.'
+);
 echo 'Embedding catalogue bootstrap checks passed: ' . $checks . PHP_EOL;

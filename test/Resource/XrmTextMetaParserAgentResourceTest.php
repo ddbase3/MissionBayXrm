@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -74,10 +75,12 @@ class XrmTextMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromStructuredContent(): void {
 		$p = new XrmTextMetaParserAgentResource('x5');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'text'],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'text'],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -85,12 +88,15 @@ class XrmTextMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromMetadataFallback(): void {
 		$p = new XrmTextMetaParserAgentResource('x6');
 
-		$item = $this->makeItem([
-			'type' => [],
-			'payload' => []
-		], [
-			'type_alias' => 'text'
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => [],
+				'payload' => []
+			],
+			[
+				'type_alias' => 'text'
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -107,15 +113,18 @@ class XrmTextMetaParserAgentResourceTest extends TestCase {
 	public function testParseAddsMimeAndMergesTextMetadataParserWins(): void {
 		$p = new XrmTextMetaParserAgentResource('x8');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'text'],
-			'payload' => [
-				'mime' => '  text/plain  ',
-				'keep' => 'ok'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'text'],
+				'payload' => [
+					'mime' => '  text/plain  ',
+					'keep' => 'ok'
+				]
+			],
+			[
+				'text' => ['mime' => 'OLD', 'other' => 'x']
 			]
-		], [
-			'text' => ['mime' => 'OLD', 'other' => 'x']
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -123,12 +132,15 @@ class XrmTextMetaParserAgentResourceTest extends TestCase {
 		$this->assertSame('', $out->text);
 		$this->assertSame([], $out->attachments);
 
-		$this->assertSame([
-			'text' => [
-				'mime' => 'text/plain',
-				'other' => 'x'
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'text' => [
+					'mime' => 'text/plain',
+					'other' => 'x'
+				]
+			],
+			$out->metadata
+		);
 
 		$this->assertIsArray($out->structured);
 		$this->assertSame('ok', $out->structured['payload']['keep']);
@@ -137,14 +149,17 @@ class XrmTextMetaParserAgentResourceTest extends TestCase {
 	public function testParseDoesNotCreateTextMetadataWhenMimeIsEmpty(): void {
 		$p = new XrmTextMetaParserAgentResource('x9');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'text'],
-			'payload' => [
-				'mime' => '   '
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'text'],
+				'payload' => [
+					'mime' => '   '
+				]
+			],
+			[
+				'keep_meta' => 'x'
 			]
-		], [
-			'keep_meta' => 'x'
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -165,10 +180,13 @@ class XrmTextMetaParserAgentResourceTest extends TestCase {
 
 		$out = $p->parse($item);
 
-		$this->assertSame([
-			'text' => [
-				'mime' => '123'
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'text' => [
+					'mime' => '123'
+				]
+			],
+			$out->metadata
+		);
 	}
 }

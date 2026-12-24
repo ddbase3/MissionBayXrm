@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -53,7 +54,13 @@ final class XrmMetaParserIsolationAdditionalTest extends TestCase {
 	public function testStructuredAliasPrecedesConflictingMetadataFallback(): void {
 		$parsers = $this->parsers();
 		foreach ($parsers as $alias => $parser) {
-			$item = $this->item(['type' => ['alias' => 'other'], 'payload' => []], ['type_alias' => $alias]);
+			$item = $this->item(
+				[
+					'type' => ['alias' => 'other'],
+					'payload' => []
+				],
+				['type_alias' => $alias]
+			);
 			$this->assertFalse($parser->supports($item));
 		}
 	}
@@ -61,7 +68,13 @@ final class XrmMetaParserIsolationAdditionalTest extends TestCase {
 	public function testMetadataAliasIsUsedOnlyWhenStructuredAliasIsBlank(): void {
 		$parsers = $this->parsers();
 		foreach ($parsers as $alias => $parser) {
-			$item = $this->item(['type' => ['alias' => '  '], 'payload' => []], ['type_alias' => strtoupper($alias)]);
+			$item = $this->item(
+				[
+					'type' => ['alias' => '  '],
+					'payload' => []
+				],
+				['type_alias' => strtoupper($alias)]
+			);
 			$this->assertTrue($parser->supports($item));
 		}
 	}
@@ -74,7 +87,13 @@ final class XrmMetaParserIsolationAdditionalTest extends TestCase {
 
 	public function testEveryParserReturnsDomainMetadataWithoutChangingRoutingFields(): void {
 		foreach ($this->parsers() as $alias => $parser) {
-			$item = $this->item(['type' => ['alias' => $alias], 'payload' => []], ['content_uuid' => 'stable-uuid']);
+			$item = $this->item(
+				[
+					'type' => ['alias' => $alias],
+					'payload' => []
+				],
+				['content_uuid' => 'stable-uuid']
+			);
 			$originalHash = $item->hash;
 			$result = $parser->parse($item);
 			$this->assertInstanceOf(AgentParsedContent::class, $result);

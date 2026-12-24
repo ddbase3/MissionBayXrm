@@ -2,10 +2,18 @@
 
 /***********************************************************************
  * This file is part of MissionBayXrm for BASE3 Framework.
+ *
+ * MissionBayXrm integrates XRM content with MissionBay agent workflows.
+ * Its pipeline indexes XRM sysentries into a vector database.
+ * Incremental updates, deduplication and deletions are coordinated.
+ *
+ * Developed by Daniel Dahme
  * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
- * https://base3.de
- ***********************************************************************/
+ *
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
+ **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Provider;
 
@@ -44,13 +52,40 @@ final class XrmEntryContentProviderTest extends TestCase {
 	public function testAllEntriesAreEligibleAndNativeReaderIdsArePreserved(): void {
 		$entries = $this->createStub(IMemoraInventoryReader::class);
 		$entries->method('getInventoryEntries')->willReturn([$this->row()]);
-		$entries->method('getInventoryEntry')->willReturn($this->row() + ['data' => ['name' => 'Private', 'text' => 'Body']]);
+		$entries->method('getInventoryEntry')->willReturn(
+			$this->row() + [
+				'data' => [
+					'name' => 'Private',
+					'text' => 'Body'
+				]
+			]
+		);
 		$grants = $this->createStub(IMemoraInventoryGrantReader::class);
 		$resource = new ResourceReference('xrm', 'entry', 22);
-		$grants->method('getInventoryGrants')->willReturn([
-			new AuthorizationGrant(new SubjectReference('xrm', 'user', 9), Permission::for('entry', 'owner'), $resource, false),
-			new AuthorizationGrant(new SubjectReference('xrm', 'group', 4), Permission::for('entry', 'moderator'), $resource, false)
-		]);
+		$grants->method('getInventoryGrants')->willReturn(
+			[
+				new AuthorizationGrant(
+					new SubjectReference(
+						'xrm',
+						'user',
+						9
+					),
+					Permission::for('entry', 'owner'),
+					$resource,
+					false
+				),
+				new AuthorizationGrant(
+					new SubjectReference(
+						'xrm',
+						'group',
+						4
+					),
+					Permission::for('entry', 'moderator'),
+					$resource,
+					false
+				)
+			]
+		);
 		$provider = $this->provider($entries, $grants);
 		$batch = $provider->fetchChanged(new ContentCursorDto('1970-01-01 00:00:00', 20), 200);
 		self::assertCount(1, $batch->units);
@@ -72,7 +107,13 @@ final class XrmEntryContentProviderTest extends TestCase {
 			$this->createStub(IMemoraRoleResolver::class),
 			$this->createStub(IAuthorizationService::class)
 		);
-		$item = new RetrievalIndexItem('xrm', 0, 'Body', 'hash', ['content_uuid' => self::UUID] + $payload['metadata']);
+		$item = new RetrievalIndexItem(
+			'xrm',
+			0,
+			'Body',
+			'hash',
+			['content_uuid' => self::UUID] + $payload['metadata']
+		);
 		$vectorPayload = $definition->buildPayload($item);
 		self::assertSame($payload['metadata']['created'], $vectorPayload['created']);
 		self::assertSame($payload['metadata']['changed'], $vectorPayload['changed']);
@@ -86,8 +127,23 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$entries->method('getInventoryEntry')->willReturn($this->row());
 		$structure = $this->createStub(IEntityStructureService::class);
 		$structure->method('getTypes')->willReturn([['alias' => 'text'], ['alias' => 'project']]);
-		$criterion = new XrmEntryTypeEmbeddingFilterCriterion($structure, $this->provider($entries, $this->createStub(IMemoraInventoryGrantReader::class)));
-		self::assertSame(['project', 'text'], array_column($criterion->getSchema()['properties']['values']['items']['oneOf'], 'const'));
+		$criterion = new XrmEntryTypeEmbeddingFilterCriterion(
+			$structure,
+			$this->provider(
+				$entries,
+				$this->createStub(IMemoraInventoryGrantReader::class)
+			)
+		);
+		self::assertSame(
+			[
+				'project',
+				'text'
+			],
+			array_column(
+				$criterion->getSchema()['properties']['values']['items']['oneOf'],
+				'const'
+			)
+		);
 		$reference = new EmbeddingSourceReference('xrm', 'entry', self::UUID, null, '22');
 		self::assertTrue($criterion->matches($reference, $criterion->normalizeConfig(['values' => ['text']])));
 		self::assertFalse($criterion->matches($reference, $criterion->normalizeConfig(['values' => []])));
@@ -99,14 +155,70 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$resource = new ResourceReference('xrm', 'entry', 22);
 		foreach (['owner' => 0, 'moderator' => 1, 'visitor' => 1] as $mode => $public) {
 			$grants = $this->createStub(IMemoraInventoryGrantReader::class);
-			$grants->method('getInventoryGrants')->willReturn([
-				new AuthorizationGrant(new SubjectReference('xrm', 'user', 1), Permission::for('entry', $mode), $resource, false),
-				new AuthorizationGrant(new SubjectReference('xrm', 'user', 81), Permission::for('entry', 'visitor'), $resource, false),
-				new AuthorizationGrant(new SubjectReference('xrm', 'user', 42), Permission::for('entry', 'owner'), $resource, false),
-				new AuthorizationGrant(new SubjectReference('xrm', 'user', 42), Permission::for('entry', 'moderator'), $resource, false),
-				new AuthorizationGrant(new SubjectReference('xrm', 'group', 10), Permission::for('entry', 'visitor'), $resource, false),
-				new AuthorizationGrant(new SubjectReference('xrm', 'group', 2), Permission::for('entry', 'moderator'), $resource, false)
-			]);
+			$grants->method('getInventoryGrants')->willReturn(
+				[
+					new AuthorizationGrant(
+						new SubjectReference(
+							'xrm',
+							'user',
+							1
+						),
+						Permission::for('entry', $mode),
+						$resource,
+						false
+					),
+					new AuthorizationGrant(
+						new SubjectReference(
+							'xrm',
+							'user',
+							81
+						),
+						Permission::for('entry', 'visitor'),
+						$resource,
+						false
+					),
+					new AuthorizationGrant(
+						new SubjectReference(
+							'xrm',
+							'user',
+							42
+						),
+						Permission::for('entry', 'owner'),
+						$resource,
+						false
+					),
+					new AuthorizationGrant(
+						new SubjectReference(
+							'xrm',
+							'user',
+							42
+						),
+						Permission::for('entry', 'moderator'),
+						$resource,
+						false
+					),
+					new AuthorizationGrant(
+						new SubjectReference(
+							'xrm',
+							'group',
+							10
+						),
+						Permission::for('entry', 'visitor'),
+						$resource,
+						false
+					),
+					new AuthorizationGrant(
+						new SubjectReference(
+							'xrm',
+							'group',
+							2
+						),
+						Permission::for('entry', 'moderator'),
+						$resource,
+						false
+					)
+				]
+			);
 			$metadata = $this->provider($entries, $grants)->fetchContent(self::UUID, null, 22)['metadata'];
 			self::assertSame($public, $metadata['public']);
 			self::assertSame($public === 1 ? [1, 42, 81] : [42, 81], $metadata['users']);
@@ -119,7 +231,17 @@ final class XrmEntryContentProviderTest extends TestCase {
 	public function testTagCriteriaAndEveryChunkUseCurrentNativeTags(): void {
 		$entries = $this->createStub(IMemoraInventoryReader::class);
 		$entries->method('getInventoryEntries')->willReturn([$this->row()]);
-		$entries->method('getInventoryEntry')->willReturn($this->row() + ['data' => ['name' => 'Entry', 'text' => str_repeat('Long content. ', 200)]]);
+		$entries->method('getInventoryEntry')->willReturn(
+			$this->row() + [
+				'data' => [
+					'name' => 'Entry',
+					'text' => str_repeat(
+						'Long content. ',
+						200
+					)
+				]
+			]
+		);
 		$current = ['z', 'base3', 'base3'];
 		$allocs = [101, 77, 101];
 		$relations = $this->createStub(IEntityRelationService::class);
@@ -127,13 +249,26 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$tags = $this->createStub(IEntityTagService::class);
 		$tags->method('getTags')->willReturn([['tag' => 'z'], ['tag' => 'base3']]);
 		$tags->method('getEntryTags')->willReturnCallback(static function() use (&$current): array { return $current; });
-		$provider = new XrmEntryContentProvider($entries, $this->createStub(IMemoraInventoryGrantReader::class),
-			$tags, $relations);
+		$provider = new XrmEntryContentProvider(
+			$entries,
+			$this->createStub(IMemoraInventoryGrantReader::class),
+			$tags,
+			$relations
+		);
 		$include = new XrmIncludeTagsEmbeddingFilterCriterion($tags, $provider);
 		$exclude = new XrmExcludeTagsEmbeddingFilterCriterion($tags, $provider);
 		$reference = new EmbeddingSourceReference('xrm', 'entry', self::UUID, null, '22');
 		$config = $include->normalizeConfig(['values' => ['base3', 'base3']]);
-		self::assertSame(['base3', 'z'], array_column($include->getSchema()['properties']['values']['items']['oneOf'], 'const'));
+		self::assertSame(
+			[
+				'base3',
+				'z'
+			],
+			array_column(
+				$include->getSchema()['properties']['values']['items']['oneOf'],
+				'const'
+			)
+		);
 		self::assertTrue($include->matches($reference, $config));
 		self::assertFalse($exclude->matches($reference, $config));
 		self::assertFalse($include->matches($reference, ['values' => []]));
@@ -155,15 +290,40 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$chunker = new XrmChunkerAgentResource($resolver);
 		$parser = new XrmTextMetaParserAgentResource();
 		foreach ([['base3', 'z'], []] as $expected) {
-			$sourcePayload = (new XrmEmbeddingSourceDefinition())->getIndexingPayload($provider, $unit, self::UUID, $provider->fetchContent(self::UUID, null, 22));
-			$item = new AgentContentItem(action: 'upsert', collectionKey: 'xrm', id: '22', hash: 'hash',
-				contentType: $sourcePayload['content_type'], content: $sourcePayload['content'], isBinary: false, size: 1,
-				metadata: ['content_uuid' => self::UUID] + $sourcePayload['metadata']);
+			$sourcePayload = (new XrmEmbeddingSourceDefinition())->getIndexingPayload(
+				$provider,
+				$unit,
+				self::UUID,
+				$provider->fetchContent(
+					self::UUID,
+					null,
+					22
+				)
+			);
+			$item = new AgentContentItem(
+				action: 'upsert',
+				collectionKey: 'xrm',
+				id: '22',
+				hash: 'hash',
+				contentType: $sourcePayload['content_type'],
+				content: $sourcePayload['content'],
+				isBinary: false,
+				size: 1,
+				metadata: ['content_uuid' => self::UUID] + $sourcePayload['metadata']
+			);
 			$parsed = $parser->parse($item);
 			$chunks = $chunker->chunk($parsed);
 			self::assertGreaterThan(1, count($chunks));
 			foreach ($chunks as $i => $chunk) {
-				$payload = $definition->buildPayload(new RetrievalIndexItem('xrm', $i, $chunk['text'], 'hash', $chunk['meta']));
+				$payload = $definition->buildPayload(
+					new RetrievalIndexItem(
+						'xrm',
+						$i,
+						$chunk['text'],
+						'hash',
+						$chunk['meta']
+					)
+				);
 				self::assertSame($expected, $payload['tags']);
 				self::assertSame($expected === [] ? [] : [77, 101], $payload['allocs']);
 				self::assertArrayNotHasKey('ref_uuids', $payload);
@@ -180,8 +340,11 @@ final class XrmEntryContentProviderTest extends TestCase {
 	public function testNewEntryTypesAndFieldsNeedNoCollectionSchemaChange(): void {
 		$repo = $this->createStub(IRetrievalCollectionConfigRepository::class);
 		$repo->method('hasCollection')->willReturn(true);
-		$definition = new XrmRetrievalCollectionDefinition(new DefaultRetrievalCollectionDefinition($repo),
-			$this->createStub(IMemoraRoleResolver::class), $this->createStub(IAuthorizationService::class));
+		$definition = new XrmRetrievalCollectionDefinition(
+			new DefaultRetrievalCollectionDefinition($repo),
+			$this->createStub(IMemoraRoleResolver::class),
+			$this->createStub(IAuthorizationService::class)
+		);
 		$schema = $definition->getPayloadSchema('xrm');
 		$resolver = $this->createStub(IAgentConfigValueResolver::class);
 		$resolver->method('resolveValue')->willReturnArgument(0);
@@ -189,18 +352,58 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$parser = new \Base3\MissionBay\Resource\Parser\StructuredObject\StructuredObjectParserAgentResource();
 		foreach (['task', 'new_custom_type'] as $type) {
 			$metadata = [
-				'content_uuid' => self::UUID, 'entry_uuid' => self::UUID, 'entry_id' => 22,
-				'type_alias' => $type, 'public' => 0, 'archive' => 0, 'name' => 'Entry',
-				'tags' => ['base3'], 'users' => [42], 'groups' => [5], 'allocs' => [],
-				$type => ['new_field' => 'New business value'], 'task' => ['done' => 1]
+				'content_uuid' => self::UUID,
+				'entry_uuid' => self::UUID,
+				'entry_id' => 22,
+				'type_alias' => $type,
+				'public' => 0,
+				'archive' => 0,
+				'name' => 'Entry',
+				'tags' => ['base3'],
+				'users' => [42],
+				'groups' => [5],
+				'allocs' => [],
+				$type => ['new_field' => 'New business value'],
+				'task' => ['done' => 1]
 			];
-			$item = new AgentContentItem(action: 'upsert', collectionKey: 'xrm', id: '22', hash: 'hash',
-				contentType: 'application/x-xrm-sysentry-json', content: ['type' => ['alias' => $type], 'payload' => ['name' => 'Entry', 'new_field' => 'New business value']],
-				isBinary: false, size: 1, metadata: $metadata);
+			$item = new AgentContentItem(
+				action: 'upsert',
+				collectionKey: 'xrm',
+				id: '22',
+				hash: 'hash',
+				contentType: 'application/x-xrm-sysentry-json',
+				content: [
+					'type' => ['alias' => $type],
+					'payload' => [
+						'name' => 'Entry',
+						'new_field' => 'New business value'
+					]
+				],
+				isBinary: false,
+				size: 1,
+				metadata: $metadata
+			);
 			$chunks = $chunker->chunk($parser->parse($item));
-			self::assertStringContainsString('New business value', implode(' ', array_column($chunks, 'text')));
+			self::assertStringContainsString(
+				'New business value',
+				implode(
+					' ',
+					array_column(
+						$chunks,
+						'text'
+					)
+				)
+			);
 			foreach ($chunks as $i => $chunk) {
-				$payload = $definition->buildPayload(new RetrievalIndexItem('xrm', $i, $chunk['text'], 'hash', $chunk['meta']));
+				$payload = $definition->buildPayload(
+					new RetrievalIndexItem(
+						'xrm',
+						$i,
+						$chunk['text'],
+						'hash',
+						$chunk['meta']
+					)
+				);
 				self::assertSame([], array_diff_key($payload, $schema));
 				self::assertSame(['base3'], $payload['tags']);
 				self::assertSame([42], $payload['users']);
@@ -213,13 +416,28 @@ final class XrmEntryContentProviderTest extends TestCase {
 	public function testAbsentTypedDataPreservesNativeEntry(): void {
 		$entries = $this->createStub(IMemoraInventoryReader::class);
 		$entries->method('getInventoryEntry')->willReturn($this->row() + ['name' => 'Name only']);
-		$content = $this->provider($entries, $this->createStub(IMemoraInventoryGrantReader::class))->fetchContent(self::UUID, null, 22);
+		$content = $this->provider(
+			$entries,
+			$this->createStub(IMemoraInventoryGrantReader::class)
+		)->fetchContent(
+			self::UUID,
+			null,
+			22
+		);
 		self::assertSame([], $content['content']['payload']);
 		self::assertSame('Name only', $content['content']['name']);
 		self::assertSame(22, $content['metadata']['entry_id']);
-		$item = new AgentContentItem(action: 'upsert', collectionKey: 'xrm', id: '22', hash: 'hash',
-			contentType: 'application/x-xrm-sysentry-json', content: $content['content'],
-			isBinary: false, size: 1, metadata: $content['metadata']);
+		$item = new AgentContentItem(
+			action: 'upsert',
+			collectionKey: 'xrm',
+			id: '22',
+			hash: 'hash',
+			contentType: 'application/x-xrm-sysentry-json',
+			content: $content['content'],
+			isBinary: false,
+			size: 1,
+			metadata: $content['metadata']
+		);
 		$parser = new XrmTextMetaParserAgentResource();
 		$resolver = $this->createStub(IAgentConfigValueResolver::class);
 		$resolver->method('resolveValue')->willReturnArgument(0);
@@ -234,24 +452,51 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$entries = $this->createStub(IMemoraInventoryReader::class);
 		$entries->method('getInventoryEntry')->willReturn($this->row() + ['data' => null]);
 		$this->expectExceptionMessage('Invalid native XRM typed data for entry ID 22.');
-		$this->provider($entries, $this->createStub(IMemoraInventoryGrantReader::class))->fetchContent(self::UUID, null, 22);
+		$this->provider(
+			$entries,
+			$this->createStub(IMemoraInventoryGrantReader::class)
+		)->fetchContent(
+			self::UUID,
+			null,
+			22
+		);
 	}
 
 	public function testReadFailureIsNotReportedAsMissingContent(): void {
 		$entries = $this->createStub(IMemoraInventoryReader::class);
 		$entries->method('getInventoryEntry')->willThrowException(new \RuntimeException('Native read failed.'));
 		$this->expectExceptionMessage('Native read failed.');
-		$this->provider($entries, $this->createStub(IMemoraInventoryGrantReader::class))->fetchContent(self::UUID, null, 22);
+		$this->provider(
+			$entries,
+			$this->createStub(IMemoraInventoryGrantReader::class)
+		)->fetchContent(
+			self::UUID,
+			null,
+			22
+		);
 	}
 
-	private function provider(IMemoraInventoryReader $entries, IMemoraInventoryGrantReader $grants): XrmEntryContentProvider {
-		return new XrmEntryContentProvider($entries, $grants,
+	private function provider(
+		IMemoraInventoryReader $entries,
+		IMemoraInventoryGrantReader $grants
+	): XrmEntryContentProvider {
+		return new XrmEntryContentProvider(
+			$entries,
+			$grants,
 			$this->createStub(IEntityTagService::class),
-			$this->createStub(IEntityRelationService::class));
+			$this->createStub(IEntityRelationService::class)
+		);
 	}
 
 	private function row(): array {
-		return ['id' => 22, 'uuid' => self::UUID, 'archive' => 1, 'etag' => str_repeat('B', 32),
-			'created' => '2026-12-01 00:00:00', 'changed' => '2026-12-07 00:00:00', 'type' => 'text'];
+		return [
+			'id' => 22,
+			'uuid' => self::UUID,
+			'archive' => 1,
+			'etag' => str_repeat('B', 32),
+			'created' => '2026-12-01 00:00:00',
+			'changed' => '2026-12-07 00:00:00',
+			'type' => 'text'
+		];
 	}
 }

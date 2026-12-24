@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -45,11 +46,14 @@ class XrmPublicActiveVectorFilterAgentResourceTest extends TestCase {
 
 		$spec = $r->getRetrievalFilter();
 
-		$this->assertSame([
-			'must' => [
-				['field' => 'public', 'operator' => 'eq', 'value' => 1],
-				['field' => 'archive', 'operator' => 'eq', 'value' => 0]
-			]
-		], $spec);
+		$this->assertSame(
+			[
+				'must' => [
+					['field' => 'public', 'operator' => 'eq', 'value' => 1],
+					['field' => 'archive', 'operator' => 'eq', 'value' => 0]
+				]
+			],
+			$spec
+		);
 	}
 }

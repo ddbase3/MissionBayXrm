@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\EmbeddingFilter;
@@ -22,7 +23,9 @@ use Base3\AssistantFoundation\Dto\EmbeddingSourceReference;
 use Base3\ResourceFoundation\Api\IEntityTagService;
 use Base3\MissionBayXrm\Provider\XrmEntryContentProvider;
 
-/** Shared native tag catalogue and matching for the two XRM tag criteria. */
+/**
+ * Shared native tag catalogue and matching for the two XRM tag criteria.
+ */
 abstract class AbstractXrmTagEmbeddingFilterCriterion extends AbstractEmbeddingFilterCriterion {
 
 	public function __construct(
@@ -42,7 +45,10 @@ abstract class AbstractXrmTagEmbeddingFilterCriterion extends AbstractEmbeddingF
 	public function getSchema(): array {
 		$tags = [];
 		foreach ($this->tags->getTags() as $row) {
-			if (!is_array($row) || !array_key_exists('tag', $row) || ($row['tag'] !== null && !is_string($row['tag']))) {
+			if (!is_array($row) || !array_key_exists(
+				'tag',
+				$row
+			) || ($row['tag'] !== null && !is_string($row['tag']))) {
 				throw new \RuntimeException('Invalid Memora tag catalogue.');
 			}
 			$tag = trim($row['tag'] ?? '');
@@ -52,7 +58,20 @@ abstract class AbstractXrmTagEmbeddingFilterCriterion extends AbstractEmbeddingF
 		ksort($tags, SORT_STRING);
 		$options = [];
 		foreach ($tags as $tag) $options[] = ['const' => $tag, 'title' => $tag];
-		return ['type' => 'object', 'properties' => ['values' => ['type' => 'array', 'items' => ['type' => 'string', 'oneOf' => $options], 'uniqueItems' => true]], 'required' => ['values']];
+		return [
+			'type' => 'object',
+			'properties' => [
+				'values' => [
+					'type' => 'array',
+					'items' => [
+						'type' => 'string',
+						'oneOf' => $options
+					],
+					'uniqueItems' => true
+				]
+			],
+			'required' => ['values']
+		];
 	}
 
 	public function normalizeConfig(array $config): array {
@@ -63,7 +82,10 @@ abstract class AbstractXrmTagEmbeddingFilterCriterion extends AbstractEmbeddingF
 		$this->assertSource($source);
 		if ($source->sourceKind !== $this->provider->getSourceKind() || $source->containerId !== null
 			|| $source->itemId === null || !ctype_digit($source->itemId)) throw new \InvalidArgumentException('Invalid XRM filter source.');
-		if ($this->provider->getEntryMetadata($source->sourceLocator, (int)$source->itemId) === null) return false;
+		if ($this->provider->getEntryMetadata(
+			$source->sourceLocator,
+			(int)$source->itemId
+		) === null) return false;
 		$tags = $this->tags->getEntryTags((int)$source->itemId);
 		return $this->acceptsTags($tags, $config['values']);
 	}

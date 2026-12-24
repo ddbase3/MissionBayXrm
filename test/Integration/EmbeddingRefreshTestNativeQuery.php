@@ -1,12 +1,29 @@
 <?php declare(strict_types=1);
 
+/***********************************************************************
+ * This file is part of MissionBayXrm for BASE3 Framework.
+ *
+ * MissionBayXrm integrates XRM content with MissionBay agent workflows.
+ * Its pipeline indexes XRM sysentries into a vector database.
+ * Incremental updates, deduplication and deletions are coordinated.
+ *
+ * Developed by Daniel Dahme
+ * Licensed under GPL-3.0-or-later
+ * https://www.gnu.org/licenses/gpl-3.0.en.html
+ *
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
+ **********************************************************************/
+
 namespace Base3\MissionBayXrm\Test\Integration;
 
 use Base3\Memora\Api\IMemoraQueryService;
 use Base3\ResourceFoundation\Dto\QueryResult;
 use Base3\ResourceFoundation\Dto\TableMetadata;
 
-/** Native query fixture; no SQL execution or authorization claim. */
+/**
+ * Native query fixture; no SQL execution or authorization claim.
+ */
 final class EmbeddingRefreshTestNativeQuery implements IMemoraQueryService {
 	public array $entries = [];
 	public array $typedRows = [];
@@ -42,7 +59,14 @@ final class EmbeddingRefreshTestNativeQuery implements IMemoraQueryService {
 			$this->commits++;
 			return new QueryResult([], [], null, false, 1);
 		}
-		if ($type === 'insert' && $table === 'base3system_sysentry') return new QueryResult([], [], null, false, 1, 22);
+		if ($type === 'insert' && $table === 'base3system_sysentry') return new QueryResult(
+			[],
+			[],
+			null,
+			false,
+			1,
+			22
+		);
 		if ($type === 'delete' && $table === 'base3system_sysentry') {
 			$id = (int)$query['where']['params'][1];
 			$exists = isset($this->entries[$id]);
@@ -57,22 +81,50 @@ final class EmbeddingRefreshTestNativeQuery implements IMemoraQueryService {
 		$condition = isset($where['type']) ? $where : ($where[0] ?? []);
 		$id = $condition['params'][1] ?? 0;
 		if (array_key_exists($table, $this->typedRows)) {
-			if ($this->failTypedReadAt !== null && in_array($this->failTypedReadAt, $id, true)) throw new \RuntimeException('Native typed data query failed.');
-			return new QueryResult([], array_values(array_filter($this->typedRows[$table],
-				static fn(array $row): bool => in_array($row[$condition['params'][0]['field']], $id, true))));
+			if ($this->failTypedReadAt !== null && in_array(
+				$this->failTypedReadAt,
+				$id,
+				true
+			)) throw new \RuntimeException('Native typed data query failed.');
+			return new QueryResult(
+				[],
+				array_values(
+					array_filter(
+						$this->typedRows[$table],
+						static fn(array $row): bool => in_array(
+							$row[$condition['params'][0]['field']],
+							$id,
+							true
+						)
+					)
+				)
+			);
 		}
 		$rows = match ($table) {
 			'base3system_sysentry' => $this->entryRows($where, $query['limit'] ?? 200),
 			'base3system_systype' => $this->typeCatalogue,
-			'base3system_systag' => array_map(static fn(string $tag): array => ['tag' => $tag], $this->tags[(int)$id] ?? []),
+			'base3system_systag' => array_map(
+				static fn(string $tag): array => ['tag' => $tag],
+				$this->tags[(int)$id] ?? []
+			),
 			'base3system_systagdesc' => $this->tagCatalogue,
-			'base3system_sysallocview' => array_map(static fn(int $peer): array => ['peer_id' => $peer], $this->relations[(int)$id] ?? []),
+			'base3system_sysallocview' => array_map(
+				static fn(int $peer): array => ['peer_id' => $peer],
+				$this->relations[(int)$id] ?? []
+			),
 			'base3system_sysuseraccess' => $this->users[(int)$id] ?? [],
 			'base3system_sysgroupaccess' => $this->groups[(int)$id] ?? [],
 			'base3system_sysuser', 'base3system_sysgroup' => [['id' => (int)$id]],
 			default => throw new \LogicException('Unexpected native fixture table: ' . $table)
 		};
-		if ($table === 'base3system_sysentry' && in_array('type_dbtable', array_column($query['fields'] ?? [], 'alias'), true)) {
+		if ($table === 'base3system_sysentry' && in_array(
+			'type_dbtable',
+			array_column(
+				$query['fields'] ?? [],
+				'alias'
+			),
+			true
+		)) {
 			// Simulate the native SELECT only. The real LoadDataExtension must query
 			// the separate data table and attach its result itself.
 			foreach ($rows as &$row) {
@@ -91,7 +143,15 @@ final class EmbeddingRefreshTestNativeQuery implements IMemoraQueryService {
 	}
 	private function entryRows(array $where, int $limit): array {
 		if ($this->failRead) throw new \RuntimeException('Native source unavailable.');
-		$rows = array_values(array_filter($this->entries, fn(array $row): bool => $this->matchesEntry($where, $row)));
+		$rows = array_values(
+			array_filter(
+				$this->entries,
+				fn(array $row): bool => $this->matchesEntry(
+					$where,
+					$row
+				)
+			)
+		);
 		usort($rows, static fn(array $a, array $b): int => $a['id'] <=> $b['id']);
 		if ($this->afterRead !== null) { $callback = $this->afterRead; $this->afterRead = null; $callback(); }
 		return array_slice($rows, 0, $limit);
@@ -106,7 +166,10 @@ final class EmbeddingRefreshTestNativeQuery implements IMemoraQueryService {
 		if ($where['operator'] === 'AND') return $this->matchesEntry($params, $row);
 		$field = $params[0]['field'];
 		if (($params[0]['table'] ?? '') === 'base3system_systype' && $field === 'alias') $field = 'type';
-		if (!array_key_exists($field, $row)) throw new \LogicException('Missing native fixture field: ' . $field);
+		if (!array_key_exists(
+			$field,
+			$row
+		)) throw new \LogicException('Missing native fixture field: ' . $field);
 		$value = $row[$field];
 		return match ($where['operator']) {
 			'=' => $value == $params[1],

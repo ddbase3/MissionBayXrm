@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -74,10 +75,12 @@ class XrmDateMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromStructuredContent(): void {
 		$p = new XrmDateMetaParserAgentResource('x5');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'date'],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'date'],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -85,12 +88,15 @@ class XrmDateMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromMetadataFallback(): void {
 		$p = new XrmDateMetaParserAgentResource('x6');
 
-		$item = $this->makeItem([
-			'type' => [],
-			'payload' => []
-		], [
-			'type_alias' => 'date'
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => [],
+				'payload' => []
+			],
+			[
+				'type_alias' => 'date'
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -107,14 +113,16 @@ class XrmDateMetaParserAgentResourceTest extends TestCase {
 	public function testParseAddsStartEndTimestampsFromMysqlDateTimeAndDate(): void {
 		$p = new XrmDateMetaParserAgentResource('x8');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'date'],
-			'payload' => [
-				'start' => '2020-01-02 03:04:05',
-				'end' => '2020-01-03',
-				'allday' => null
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'date'],
+				'payload' => [
+					'start' => '2020-01-02 03:04:05',
+					'end' => '2020-01-03',
+					'allday' => null
+				]
 			]
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -122,30 +130,42 @@ class XrmDateMetaParserAgentResourceTest extends TestCase {
 		$this->assertSame('', $out->text);
 		$this->assertSame([], $out->attachments);
 
-		$expectedStart = (new \DateTimeImmutable('2020-01-02 03:04:05', new \DateTimeZone('UTC')))->getTimestamp();
-		$expectedEnd = (new \DateTimeImmutable('2020-01-03 00:00:00', new \DateTimeZone('UTC')))->getTimestamp();
+		$expectedStart = (new \DateTimeImmutable(
+			'2020-01-02 03:04:05',
+			new \DateTimeZone('UTC')
+		))->getTimestamp();
+		$expectedEnd = (new \DateTimeImmutable(
+			'2020-01-03 00:00:00',
+			new \DateTimeZone('UTC')
+		))->getTimestamp();
 
-		$this->assertSame([
-			'date' => [
-				'start_ts' => $expectedStart,
-				'end_ts' => $expectedEnd
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'date' => [
+					'start_ts' => $expectedStart,
+					'end_ts' => $expectedEnd
+				]
+			],
+			$out->metadata
+		);
 	}
 
 	public function testParseIgnoresZeroDatesAndInvalidDates(): void {
 		$p = new XrmDateMetaParserAgentResource('x9');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'date'],
-			'payload' => [
-				'start' => '0000-00-00 00:00:00',
-				'end' => 'not-a-date',
-				'allday' => null
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'date'],
+				'payload' => [
+					'start' => '0000-00-00 00:00:00',
+					'end' => 'not-a-date',
+					'allday' => null
+				]
+			],
+			[
+				'keep' => 'x'
 			]
-		], [
-			'keep' => 'x'
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -155,42 +175,50 @@ class XrmDateMetaParserAgentResourceTest extends TestCase {
 	public function testParseAddsAllDayFlagFromVariousTruthyFalsyInputs(): void {
 		$p = new XrmDateMetaParserAgentResource('x10');
 
-		$item1 = $this->makeItem([
-			'type' => ['alias' => 'date'],
-			'payload' => [
-				'allday' => true
+		$item1 = $this->makeItem(
+			[
+				'type' => ['alias' => 'date'],
+				'payload' => [
+					'allday' => true
+				]
 			]
-		]);
+		);
 
 		$out1 = $p->parse($item1);
 		$this->assertSame(['date' => ['allday' => 1]], $out1->metadata);
 
-		$item2 = $this->makeItem([
-			'type' => ['alias' => 'date'],
-			'payload' => [
-				'allday' => 'no'
+		$item2 = $this->makeItem(
+			[
+				'type' => ['alias' => 'date'],
+				'payload' => [
+					'allday' => 'no'
+				]
 			]
-		]);
+		);
 
 		$out2 = $p->parse($item2);
 		$this->assertSame(['date' => ['allday' => 0]], $out2->metadata);
 
-		$item3 = $this->makeItem([
-			'type' => ['alias' => 'date'],
-			'payload' => [
-				'allday' => 1
+		$item3 = $this->makeItem(
+			[
+				'type' => ['alias' => 'date'],
+				'payload' => [
+					'allday' => 1
+				]
 			]
-		]);
+		);
 
 		$out3 = $p->parse($item3);
 		$this->assertSame(['date' => ['allday' => 1]], $out3->metadata);
 
-		$item4 = $this->makeItem([
-			'type' => ['alias' => 'date'],
-			'payload' => [
-				'allday' => 'off'
+		$item4 = $this->makeItem(
+			[
+				'type' => ['alias' => 'date'],
+				'payload' => [
+					'allday' => 'off'
+				]
 			]
-		]);
+		);
 
 		$out4 = $p->parse($item4);
 		$this->assertSame(['date' => ['allday' => 0]], $out4->metadata);
@@ -199,16 +227,19 @@ class XrmDateMetaParserAgentResourceTest extends TestCase {
 	public function testParseDoesNotCreateDateMetadataWhenNoValidValuesExist(): void {
 		$p = new XrmDateMetaParserAgentResource('x11');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'date'],
-			'payload' => [
-				'start' => '',
-				'end' => '0000-00-00',
-				'allday' => 'maybe'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'date'],
+				'payload' => [
+					'start' => '',
+					'end' => '0000-00-00',
+					'allday' => 'maybe'
+				]
+			],
+			[
+				'keep_meta' => 'x'
 			]
-		], [
-			'keep_meta' => 'x'
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -218,31 +249,40 @@ class XrmDateMetaParserAgentResourceTest extends TestCase {
 	public function testParseMergesDateMetadataAndParserWinsOnConflicts(): void {
 		$p = new XrmDateMetaParserAgentResource('x12');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'date'],
-			'payload' => [
-				'start' => '2020-01-02',
-				'allday' => 'true'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'date'],
+				'payload' => [
+					'start' => '2020-01-02',
+					'allday' => 'true'
+				]
+			],
+			[
+				'date' => [
+					'start_ts' => 123,
+					'allday' => 0,
+					'other' => 'x'
+				]
 			]
-		], [
-			'date' => [
-				'start_ts' => 123,
-				'allday' => 0,
-				'other' => 'x'
-			]
-		]);
+		);
 
 		$out = $p->parse($item);
 
-		$expectedStart = (new \DateTimeImmutable('2020-01-02 00:00:00', new \DateTimeZone('UTC')))->getTimestamp();
+		$expectedStart = (new \DateTimeImmutable(
+			'2020-01-02 00:00:00',
+			new \DateTimeZone('UTC')
+		))->getTimestamp();
 
-		$this->assertSame([
-			'date' => [
-				'start_ts' => $expectedStart,
-				'allday' => 1,
-				'other' => 'x'
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'date' => [
+					'start_ts' => $expectedStart,
+					'allday' => 1,
+					'other' => 'x'
+				]
+			],
+			$out->metadata
+		);
 	}
 
 	public function testParseAcceptsPayloadAsObjectAndContentAsObject(): void {
@@ -261,15 +301,24 @@ class XrmDateMetaParserAgentResourceTest extends TestCase {
 
 		$out = $p->parse($item);
 
-		$expectedStart = (new \DateTimeImmutable('2020-01-02 03:04:05', new \DateTimeZone('UTC')))->getTimestamp();
-		$expectedEnd = (new \DateTimeImmutable('2020-01-02 03:04:06', new \DateTimeZone('UTC')))->getTimestamp();
+		$expectedStart = (new \DateTimeImmutable(
+			'2020-01-02 03:04:05',
+			new \DateTimeZone('UTC')
+		))->getTimestamp();
+		$expectedEnd = (new \DateTimeImmutable(
+			'2020-01-02 03:04:06',
+			new \DateTimeZone('UTC')
+		))->getTimestamp();
 
-		$this->assertSame([
-			'date' => [
-				'start_ts' => $expectedStart,
-				'end_ts' => $expectedEnd,
-				'allday' => 1
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'date' => [
+					'start_ts' => $expectedStart,
+					'end_ts' => $expectedEnd,
+					'allday' => 1
+				]
+			],
+			$out->metadata
+		);
 	}
 }

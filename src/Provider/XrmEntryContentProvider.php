@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Provider;
@@ -30,7 +31,9 @@ use Base3\ResourceFoundation\Api\IEntityTagService;
 use Base3\MissionBayXrm\Resource\XrmAccountMetaParserAgentResource;
 use Base3\MissionBayXrm\EmbeddingFilter\XrmEntryTypeEmbeddingFilterCriterion;
 
-/** Complete native Memora inventory, enumerated by stable numeric ID. */
+/**
+ * Complete native Memora inventory, enumerated by stable numeric ID.
+ */
 final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider implements IEmbeddingContentLookup, IEmbeddingSelectionAwareContentProvider {
 
 	private const CURSOR_DATE = '1970-01-01 00:00:00';
@@ -58,7 +61,9 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 		return 'entry';
 	}
 
-	/** {@inheritDoc} */
+	/**
+	 * {@inheritDoc}
+	 */
 	public function fetchChanged(ContentCursorDto $cursor, int $limit, array $filters = []): ContentBatchDto {
 		if ($cursor->changedAt !== self::CURSOR_DATE || $cursor->changedId < 0 || $limit <= 0) {
 			throw new \InvalidArgumentException('Invalid XRM inventory cursor or limit.');
@@ -84,7 +89,9 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 		return new ContentBatchDto($units, new ContentCursorDto(self::CURSOR_DATE, $lastId));
 	}
 
-	/** {@inheritDoc} */
+	/**
+	 * {@inheritDoc}
+	 */
 	public function fetchUnitBySourceIntId(int $sourceIntId): ?ContentUnitDto {
 		if ($sourceIntId <= 0) throw new \InvalidArgumentException('Invalid XRM entry ID.');
 		$row = $this->entries->getInventoryEntry($sourceIntId);
@@ -95,8 +102,20 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 
 	private function unitFromRow(array $row): ContentUnitDto {
 		$this->entryType($row);
-		return new ContentUnitDto($this->getSourceSystem(), $this->getSourceKind(), $this->entryUuid($row),
-			null, $this->entryId($row), null, null, $this->versionDate($row, 'changed'), $this->entryEtag($row));
+		return new ContentUnitDto(
+			$this->getSourceSystem(),
+			$this->getSourceKind(),
+			$this->entryUuid($row),
+			null,
+			$this->entryId($row),
+			null,
+			null,
+			$this->versionDate(
+				$row,
+				'changed'
+			),
+			$this->entryEtag($row)
+		);
 	}
 
 	/**
@@ -190,7 +209,10 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 	}
 
 	private function readEntry(string $uuid, int $id, bool $withPayload): ?array {
-		if ($id <= 0 || !preg_match('/^[0-9A-F]{32}$/D', $uuid)) throw new \InvalidArgumentException('Invalid XRM entry identity.');
+		if ($id <= 0 || !preg_match(
+			'/^[0-9A-F]{32}$/D',
+			$uuid
+		)) throw new \InvalidArgumentException('Invalid XRM entry identity.');
 		$row = $this->entries->getInventoryEntry($id, $withPayload);
 		if ($row === null) return null;
 		if ($this->entryId($row) !== $id) throw new \RuntimeException('Unexpected XRM entry ID.');
@@ -227,7 +249,18 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 
 	private function archive(array $row): int {
 		$value = $row['archive'] ?? null;
-		if (!in_array($value, [0, '0', false, 1, '1', true], true)) throw new \RuntimeException('Invalid native XRM archive state.');
+		if (!in_array(
+			$value,
+			[
+				0,
+				'0',
+				false,
+				1,
+				'1',
+				true
+			],
+			true
+		)) throw new \RuntimeException('Invalid native XRM archive state.');
 		return (int)$value;
 	}
 
@@ -241,7 +274,10 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 
 	private function entryEtag(array $row): string {
 		$etag = strtoupper((string)($row['etag'] ?? ''));
-		if (!preg_match('/^[0-9A-F]{32}$/D', $etag)) throw new \RuntimeException('Invalid native XRM version token.');
+		if (!preg_match(
+			'/^[0-9A-F]{32}$/D',
+			$etag
+		)) throw new \RuntimeException('Invalid native XRM version token.');
 		return $etag;
 	}
 
@@ -253,7 +289,10 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 
 	private function versionDate(array $row, string $field): string {
 		$date = (string)($row[$field] ?? '');
-		if (!preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', $date)) throw new \RuntimeException('Invalid native XRM entry timestamp.');
+		if (!preg_match(
+			'/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D',
+			$date
+		)) throw new \RuntimeException('Invalid native XRM entry timestamp.');
 		return $date;
 	}
 }

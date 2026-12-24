@@ -8,10 +8,11 @@
  * Incremental updates, deduplication and deletions are coordinated.
  *
  * Developed by Daniel Dahme
- * Licensed under GPL-3.0
+ * Licensed under GPL-3.0-or-later
  * https://www.gnu.org/licenses/gpl-3.0.en.html
  *
- * https://base3.de
+ * https://base3.de/v/missionbayxrm
+ * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
 namespace Base3\MissionBayXrm\Test\Resource;
@@ -74,10 +75,12 @@ class XrmFileMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromStructuredContent(): void {
 		$p = new XrmFileMetaParserAgentResource('x5');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'file'],
-			'payload' => []
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'file'],
+				'payload' => []
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -85,12 +88,15 @@ class XrmFileMetaParserAgentResourceTest extends TestCase {
 	public function testSupportsDetectsTypeAliasFromMetadataFallback(): void {
 		$p = new XrmFileMetaParserAgentResource('x6');
 
-		$item = $this->makeItem([
-			'type' => [],
-			'payload' => []
-		], [
-			'type_alias' => 'file'
-		]);
+		$item = $this->makeItem(
+			[
+				'type' => [],
+				'payload' => []
+			],
+			[
+				'type_alias' => 'file'
+			]
+		);
 
 		$this->assertTrue($p->supports($item));
 	}
@@ -107,18 +113,21 @@ class XrmFileMetaParserAgentResourceTest extends TestCase {
 	public function testParseAddsMimeFilenameSizeUrlAndMergesFileMetadataParserWins(): void {
 		$p = new XrmFileMetaParserAgentResource('x8');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'file'],
-			'payload' => [
-				'mime' => ' application/pdf ',
-				'filename' => '  doc.pdf  ',
-				'size' => '123',
-				'url' => ' https://example.test/doc.pdf ',
-				'keep' => 'ok'
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'file'],
+				'payload' => [
+					'mime' => ' application/pdf ',
+					'filename' => '  doc.pdf  ',
+					'size' => '123',
+					'url' => ' https://example.test/doc.pdf ',
+					'keep' => 'ok'
+				]
+			],
+			[
+				'file' => ['mime_type' => 'old', 'other' => 'x']
 			]
-		], [
-			'file' => ['mime_type' => 'old', 'other' => 'x']
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -126,15 +135,18 @@ class XrmFileMetaParserAgentResourceTest extends TestCase {
 		$this->assertSame('', $out->text);
 		$this->assertSame([], $out->attachments);
 
-		$this->assertSame([
-			'file' => [
-				'mime_type' => 'application/pdf',
-				'other' => 'x',
-				'filename' => 'doc.pdf',
-				'size' => 123,
-				'url' => 'https://example.test/doc.pdf'
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'file' => [
+					'mime_type' => 'application/pdf',
+					'other' => 'x',
+					'filename' => 'doc.pdf',
+					'size' => 123,
+					'url' => 'https://example.test/doc.pdf'
+				]
+			],
+			$out->metadata
+		);
 
 		$this->assertIsArray($out->structured);
 		$this->assertSame('ok', $out->structured['payload']['keep']);
@@ -143,17 +155,20 @@ class XrmFileMetaParserAgentResourceTest extends TestCase {
 	public function testParseIgnoresEmptyStringsAndNonPositiveSize(): void {
 		$p = new XrmFileMetaParserAgentResource('x9');
 
-		$item = $this->makeItem([
-			'type' => ['alias' => 'file'],
-			'payload' => [
-				'mime' => '   ',
-				'filename' => '',
-				'size' => 0,
-				'url' => '   '
+		$item = $this->makeItem(
+			[
+				'type' => ['alias' => 'file'],
+				'payload' => [
+					'mime' => '   ',
+					'filename' => '',
+					'size' => 0,
+					'url' => '   '
+				]
+			],
+			[
+				'keep_meta' => 'x'
 			]
-		], [
-			'keep_meta' => 'x'
-		]);
+		);
 
 		$out = $p->parse($item);
 
@@ -163,32 +178,38 @@ class XrmFileMetaParserAgentResourceTest extends TestCase {
 	public function testParseAcceptsSizeAsIntOrDigitStringOnly(): void {
 		$p = new XrmFileMetaParserAgentResource('x10');
 
-		$item1 = $this->makeItem([
-			'type' => ['alias' => 'file'],
-			'payload' => [
-				'size' => 42
+		$item1 = $this->makeItem(
+			[
+				'type' => ['alias' => 'file'],
+				'payload' => [
+					'size' => 42
+				]
 			]
-		]);
+		);
 
 		$out1 = $p->parse($item1);
 		$this->assertSame(['file' => ['size' => 42]], $out1->metadata);
 
-		$item2 = $this->makeItem([
-			'type' => ['alias' => 'file'],
-			'payload' => [
-				'size' => '0042'
+		$item2 = $this->makeItem(
+			[
+				'type' => ['alias' => 'file'],
+				'payload' => [
+					'size' => '0042'
+				]
 			]
-		]);
+		);
 
 		$out2 = $p->parse($item2);
 		$this->assertSame(['file' => ['size' => 42]], $out2->metadata);
 
-		$item3 = $this->makeItem([
-			'type' => ['alias' => 'file'],
-			'payload' => [
-				'size' => '42.5'
+		$item3 = $this->makeItem(
+			[
+				'type' => ['alias' => 'file'],
+				'payload' => [
+					'size' => '42.5'
+				]
 			]
-		]);
+		);
 
 		$out3 = $p->parse($item3);
 		$this->assertSame([], $out3->metadata);
@@ -211,13 +232,16 @@ class XrmFileMetaParserAgentResourceTest extends TestCase {
 
 		$out = $p->parse($item);
 
-		$this->assertSame([
-			'file' => [
-				'mime_type' => 'text/plain',
-				'filename' => 'a.txt',
-				'size' => 5,
-				'url' => 'http://x/a.txt'
-			]
-		], $out->metadata);
+		$this->assertSame(
+			[
+				'file' => [
+					'mime_type' => 'text/plain',
+					'filename' => 'a.txt',
+					'size' => 5,
+					'url' => 'http://x/a.txt'
+				]
+			],
+			$out->metadata
+		);
 	}
 }
