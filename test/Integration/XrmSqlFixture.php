@@ -66,6 +66,8 @@ final class XrmReadSqlDatabase implements \Base3\CoreFoundation\Database\Api\IDa
 		);
 	}
 	public function __destruct() { $this->disconnect(); }
+	public function withConnectionScope(callable $work): mixed { return $work(); }
+
 	public function connect(): void {}
 	public function connected(): bool { return is_resource($this->process); }
 	public function disconnect(): void { if ($this->connected()) { fclose($this->pipes[0]); fclose($this->pipes[1]); proc_close($this->process); } }
