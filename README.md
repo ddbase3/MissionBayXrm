@@ -407,8 +407,13 @@ php plugin/MissionBayXrm/test/Integration/XrmReadSmoke.php
 php plugin/MissionBayXrm/test/Integration/RetrievalReadAccessSmoke.php
 ```
 
-The read smoke uses MissionBay's existing ServiceConfigurationFixture to
-construct the real service configuration owner with its synthetic settings,
-classmap and connection configuration. This matches the
-IServiceConfigurationService constructor contract of the runtime resolver.
-The full native and program-loop assertions remain enabled.
+## Native activity read authorization regression (5.0.3)
+
+The native write smoke now exercises MemoraActivityService directly,
+independently of the agent tool's existing checks. It confirms existing
+logs and comments are available to the owner and an explicitly granted
+visitor, denies an unrelated user and the same visitor after revocation,
+verifies denied reads do not access the activity tables, and confirms the
+owner's reads still succeed. All earlier native write, file rollback,
+comment and permission tests remain active. The synthetic grant changes
+are fixture-only; no production authorization behavior is changed here.

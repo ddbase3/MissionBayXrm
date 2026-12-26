@@ -71,7 +71,11 @@ verifies the exclusion of hidden peers and the removal of withdrawn
 peers from the total. No agent data, external recipient, runtime
 processing, real identities, storage or retention behavior is changed.
 
-The read smoke configuration fixture uses the real MissionBay service
-configuration owner with the existing in-memory synthetic settings. No
-production settings, credentials, data transfers or retention are changed
-by this test-only adjustment.
+## Native activity read authorization smoke (5.0.3)
+
+The additional fixture uses in-memory synthetic activity records and
+synthetic user/grant changes to check the native activity read boundary,
+including withdrawal. It does not read or modify deployment accounts,
+logs, comments, grants or personal information. No new production
+processing, recipient, storage or retention behavior is introduced by
+these tests.

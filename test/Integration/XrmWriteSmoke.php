@@ -195,6 +195,40 @@ $comment=mutate('xrm_comment_add',['entry_id'=>$id,'comment'=>'First']);$cid=$co
 $reply=mutate('xrm_comment_add',['entry_id'=>$id,'comment'=>'Reply','parent_id'=>$cid])['comment_id'];
 expect(count($activity->getComments($id))===2,'Comments and replies');
 expect((int)$activity->getComments($id)[0]['user_id']===42,'Native comment actor');
+// Check the native activity service directly, not just the guarded agent.
+$ownerLogs = $activity->getLogs($id);
+$ownerComments = $activity->getComments($id);
+expect($ownerLogs !== [], 'Owner sees existing native activity logs');
+$assertActivityDenied = static function(string $message) use ($activity, $id, $q): void {
+	foreach (['getLogs' => 'base3system_syslog', 'getComments' => 'base3system_syscomment'] as $method => $table) {
+		$before = count($q->compiledSql);
+		try {
+			$activity->$method($id);
+			throw new LogicException('Unauthorized native activity read succeeded.');
+		} catch (\Base3\ResourceFoundation\Exception\AccessDeniedException) {
+			expect(true, $message . ': ' . $method);
+		}
+		expect(count(array_filter(
+			array_slice($q->compiledSql, $before),
+			static fn(string $sql): bool => str_contains($sql, 'FROM `' . $table . '`')
+		)) === 0, 'Denied actor never reaches the activity table: ' . $table);
+	}
+};
+$users->userId = 81;
+$users->groupIds = [];
+expect(row($id) === null, 'Activity fixture actor initially has no entry access');
+$assertActivityDenied('Unrelated user denied');
+$q->database->nonQuery("INSERT INTO base3system_sysuseraccess (entry_id,user_id,mode) VALUES (" . $id . ",81,'visitor')");
+expect(row($id)['access'] === 'view', 'Native visitor can view the activity target');
+expect($activity->getLogs($id) === $ownerLogs, 'Native visitor sees the same entry logs');
+expect($activity->getComments($id) === $ownerComments, 'Native visitor sees the same entry comments');
+$q->database->nonQuery('DELETE FROM base3system_sysuseraccess WHERE entry_id=' . $id . ' AND user_id=81');
+expect(row($id) === null, 'Activity fixture visitor permission withdrawn');
+$assertActivityDenied('Revoked visitor denied');
+$users->userId = 42;
+$users->groupIds = [3];
+expect($activity->getLogs($id) === $ownerLogs, 'Owner log reads recover after actor change');
+expect($activity->getComments($id) === $ownerComments, 'Owner comment reads recover after actor change');
 denied(
 	fn()=>prepare(
 		'xrm_comment_delete',
