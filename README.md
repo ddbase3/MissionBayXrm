@@ -369,3 +369,24 @@ Before enabling on the production agent, verify on a native InnoDB staging copy:
 Use `sh rollback-xrm-structure.sh BACKUP_ROOT` from the XRM root for source rollback after detaching the preset and stopping affected programs/workers. The backup must contain the three plugin directories as `plugin/DataHawk`, `plugin/Memora`, `plugin/MissionBayXrm`. The script validates all replaced-file backups before restoring, restores new paths that already existed in the actual backup, and removes only paths introduced by this patch if absent in the backup. It does not undo committed structure or entry changes, remove native records, or erase embeddings. An actual source and runtime rollback on the deployed installation still requires verification.
 
 The three fixed XRM component preset definitions extend `AbstractFixedSettingsDefinition`, retaining default availability. Final project composition can override them by exact definition name without changing XRM resource implementations or rights.
+
+
+## Memora 5.1.3 allocation delta regression
+
+The existing integration fixtures instantiate the native allocation update
+extension with its existing Memora query service. The write smoke uses a
+synthetic reverse-oriented allocation to verify idempotent native addition,
+retention of allocation IDs, canonical insertion of missing relationships,
+both-orientation removal, read failure, transaction rollback and view-only
+denial. It uses the actual Memora/DataHawk query path over a synthetic SQLite
+database. No agent tool, approval, embedding or runtime protocol changes.
+Run from the XRM application root:
+
+```sh
+php plugin/MissionBayXrm/test/Integration/XrmWriteSmoke.php
+php plugin/MissionBayXrm/test/Integration/XrmStructureSmoke.php
+php plugin/MissionBayXrm/test/Integration/EmbeddingRefreshSmoke.php
+```
+
+Actual InnoDB concurrency and Oldservice coexistence require verification
+on a disposable native database; SQLite strips locking clauses.

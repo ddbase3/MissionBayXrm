@@ -63,6 +63,75 @@ expect(array_map('intval',$relations->getRelationIds($id))===[22],'Native relati
 expect($metadata->getMetadata($id)['rating']===3,'Metadata created');
 expect(end($changes)===['created',[$id,22],1],'Postcommit create event');
 denied(fn()=>invokeApproved($call,false),'One-time validation handoff');
+// Native relation delta regression on the real compiled-query fixture.
+// Seed one reverse-oriented allocation with an existing row identity.
+$reverseId = (int)sql('SELECT id FROM base3system_sysalloc WHERE entry_id_1=22 AND entry_id_2=' . $id);
+expect($reverseId > 0, 'Existing canonical allocation row');
+$q->database->nonQuery('UPDATE base3system_sysalloc SET entry_id_1=' . $id . ', entry_id_2=22 WHERE id=' . $reverseId);
+$entries->updateEntry($id, ['addallocs' => [22, 28, 22]]);
+$peer22 = 'entry_id=' . $id . ' AND peer_id=22';
+$peer28 = 'entry_id=' . $id . ' AND peer_id=28';
+expect((int)sql('SELECT COUNT(*) FROM base3system_sysallocview WHERE ' . $peer22) === 1,
+	'Reverse allocation is not duplicated');
+expect((int)sql('SELECT id FROM base3system_sysallocview WHERE ' . $peer22) === $reverseId,
+	'Existing reverse allocation identity is retained');
+$canonicalId = (int)sql('SELECT id FROM base3system_sysalloc WHERE entry_id_1=28 AND entry_id_2=' . $id);
+expect($canonicalId > 0, 'New allocation has canonical orientation');
+$relations->addRelations($id, [22, 28]);
+expect((int)sql('SELECT COUNT(*) FROM base3system_sysallocview WHERE ' . $peer28) === 1
+	&& (int)sql('SELECT id FROM base3system_sysallocview WHERE ' . $peer28) === $canonicalId,
+	'Repeated canonical and reverse additions retain their identities');
+expect(count(array_filter($q->compiledSql, static fn(string $sql): bool =>
+	str_contains($sql, 'FROM `base3system_sysalloc`') && str_ends_with($sql, 'FOR UPDATE'))) > 0,
+	'Allocation existence is checked by a native locking read');
+
+// A failed insertion after a planned removal must preserve both old rows.
+$eventsBefore = count($changes);
+$q->database->failSql = 'INSERT IGNORE INTO `base3system_sysalloc`';
+denied(fn() => $entries->updateEntry($id, ['removeallocs' => [22], 'addallocs' => [30]]),
+	'Allocation insert failure is propagated');
+$q->database->failSql = null;
+expect((int)sql('SELECT id FROM base3system_sysallocview WHERE ' . $peer22) === $reverseId
+	&& (int)sql('SELECT id FROM base3system_sysallocview WHERE ' . $peer28) === $canonicalId
+	&& (int)sql('SELECT COUNT(*) FROM base3system_sysallocview WHERE entry_id=' . $id . ' AND peer_id=30') === 0
+	&& count($changes) === $eventsBefore,
+	'Failed allocation delta rolls back removal and emits no success event');
+
+// An unavailable existence read is not equivalent to an absent relationship.
+$q->database->failSql = 'FROM `base3system_sysalloc`';
+denied(fn() => $entries->updateEntry($id, ['addallocs' => [22, 30]]), 'Allocation lookup failure is propagated');
+$q->database->failSql = null;
+expect((int)sql('SELECT COUNT(*) FROM base3system_sysallocview WHERE ' . $peer22) === 1
+	&& (int)sql('SELECT COUNT(*) FROM base3system_sysallocview WHERE entry_id=' . $id . ' AND peer_id=30') === 0
+	&& count($changes) === $eventsBefore,
+	'Failed lookup also leaves relations and events unchanged');
+
+// A view-only actor may not use native relation writes.
+$q->database->nonQuery("INSERT INTO base3system_sysuseraccess (entry_id,user_id,mode) VALUES (" . $id . ",81,'visitor')");
+$users->userId = 81;
+$users->groupIds = [];
+expect(row($id)['access'] === 'view', 'Synthetic view-only access');
+try {
+	$relations->addRelations($id, [30]);
+	throw new LogicException('View-only actor unexpectedly added a relation.');
+} catch (\Base3\ResourceFoundation\Exception\AccessDeniedException) {
+	expect(true, 'Native edit boundary denies relation mutation');
+}
+$users->userId = 42;
+$users->groupIds = [3];
+$q->database->nonQuery('DELETE FROM base3system_sysuseraccess WHERE entry_id=' . $id . ' AND user_id=81');
+expect(count($changes) === $eventsBefore, 'Denied relation write emits no event');
+
+// Existing duplicate rows are deliberately not silently merged; a requested
+// removal still removes both orientations. No database cleanup is performed.
+$q->database->nonQuery('INSERT INTO base3system_sysalloc (entry_id_1,entry_id_2) VALUES (22,' . $id . ')');
+$relations->addRelations($id, [22]);
+expect((int)sql('SELECT COUNT(*) FROM base3system_sysallocview WHERE ' . $peer22) === 2,
+	'Pre-existing duplicate rows are not rewritten');
+$relations->removeRelations($id, [22, 28]);
+expect($relations->getRelationIds($id) === [], 'Remove clears both orientations');
+$relations->addRelations($id, [22]);
+expect($relations->getRelationIds($id) === [22], 'Fresh canonical allocation can be added after removal');
 $etag=row($id)['etag'];
 $update=[
 	'entry_id'=>$id,

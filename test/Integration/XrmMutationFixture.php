@@ -55,7 +55,7 @@ $map->instances[IMemoraUpdateExtension::class] = [
 	new UpdateBaseEntryUpdateExtension(),
 	new UpdateUserAccessUpdateExtension(),
 	new UpdateGroupAccessUpdateExtension(),
-	new UpdateAllocsUpdateExtension(),
+	new UpdateAllocsUpdateExtension($q),
 	new UpdateNameUpdateExtension($q),
 	new UpdateTypedDataUpdateExtension($q),
 	new UpdateTagsUpdateExtension(

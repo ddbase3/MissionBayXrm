@@ -155,7 +155,7 @@ $map->instances[IMemoraUpdateExtension::class] = [
 	),
 	new UpdateUserAccessUpdateExtension(),
 	new UpdateGroupAccessUpdateExtension(),
-	new UpdateAllocsUpdateExtension()
+	new UpdateAllocsUpdateExtension($native)
 ];
 $relations = new MemoraRelationService($native, $entries);
 $grants = new MemoraEntryAuthorizationAdministrationService($native, $entries);
