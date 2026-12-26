@@ -2,7 +2,7 @@
 	"manifestVersion": 1,
 	"name": "MissionBayXrm",
 	"namespace": "Base3\\MissionBayXrm",
-	"version": "5.0.1",
+	"version": "5.0.2",
 	"description": "XRM embedding and retrieval integration with live native Memora read, guarded write and structure administration tools",
 	"license": "GPL-3.0-or-later",
 	"maintainers": [
@@ -17,7 +17,7 @@
 		"CoreFoundation": ">=5.0.0",
 		"AssistantFoundation": ">=5.0.0",
 		"MissionBay": ">=5.0.0",
-		"ResourceFoundation": ">=5.0.0",
-		"Memora": ">=5.1.3"
+		"ResourceFoundation": ">=5.1.0",
+		"Memora": ">=5.1.4"
 	}
 }

@@ -62,3 +62,16 @@ synthetic entries, identities and relations. They do not connect to the
 production database or to the model/vector provider. No new production
 processing, grants, recipient, transfer, storage, or retention is
 introduced by the fixture change.
+
+## Native page regression (5.0.2)
+
+The page smoke uses only synthetic entries, native groups, test-language
+descriptions and test search codes in the existing SQL fixture. It
+verifies the exclusion of hidden peers and the removal of withdrawn
+peers from the total. No agent data, external recipient, runtime
+processing, real identities, storage or retention behavior is changed.
+
+The read smoke configuration fixture uses the real MissionBay service
+configuration owner with the existing in-memory synthetic settings. No
+production settings, credentials, data transfers or retention are changed
+by this test-only adjustment.

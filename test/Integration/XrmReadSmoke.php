@@ -307,17 +307,23 @@ $settings = new \Base3\MissionBay\Test\Service\ConversationSettingsStoreDouble(
 	]
 );
 $resolver = new \Base3\MissionBay\Test\Service\ConversationConfigValueResolverDouble();
+$connections = new \Base3\MissionBay\Service\ConnectionConfigurationService(
+	$settings,
+	$map,
+	new \Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability()
+);
+$services = \Base3\MissionBay\Test\Display\Fixture\ServiceConfigurationFixture::create(
+	$settings,
+	$connections,
+	$map
+);
 $repository = new \Base3\MissionBay\Service\RetrievalCollectionConfigRepository(
 	$settings,
 	new \Base3\MissionBay\Service\ConfiguredServiceRuntimeResolver(
-		$settings,
+		$services,
 		$map,
 		$resolver,
-		new \Base3\MissionBay\Service\ConnectionConfigurationService(
-			$settings,
-			$map,
-			new \Base3\CoreFoundation\Settings\FixedSettingsDefinitionAvailability()
-		)
+		$connections
 	),
 	$map
 );

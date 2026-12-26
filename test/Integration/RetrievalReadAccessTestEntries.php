@@ -43,6 +43,8 @@ final class RetrievalReadAccessTestEntries implements IEntityDataService {
 		return $rows;
 	}
 
+	public function getEntriesPage(array $options = []): array { throw new \LogicException('Unexpected paginated entry query.'); }
+
 	public function getEntry(int|string $id, array $options = []): ?array {
 		throw new \LogicException('Expected a batched access lookup, not individual source reads.');
 	}

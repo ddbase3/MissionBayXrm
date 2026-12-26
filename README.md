@@ -390,3 +390,25 @@ php plugin/MissionBayXrm/test/Integration/EmbeddingRefreshSmoke.php
 
 Actual InnoDB concurrency and Oldservice coexistence require verification
 on a disposable native database; SQLite strips locking clauses.
+
+## ResourceFoundation 5.1.0 page regression
+
+The existing native SQL fixture now also tests the generic bounded entity
+page contract using `NativeEntryPageSmoke.php`, including a duplicate
+undirected relationship, native language labels, archive and profile
+selection, phonetic search, permission withdrawal, 295 visible peers
+over three pages, and count/data failure. The read-access double explicitly
+rejects unexpected page calls. There is no change to agent tools,
+embeddings or their native authorization.
+
+```sh
+php plugin/MissionBayXrm/test/Integration/NativeEntryPageSmoke.php
+php plugin/MissionBayXrm/test/Integration/XrmReadSmoke.php
+php plugin/MissionBayXrm/test/Integration/RetrievalReadAccessSmoke.php
+```
+
+The read smoke uses MissionBay's existing ServiceConfigurationFixture to
+construct the real service configuration owner with its synthetic settings,
+classmap and connection configuration. This matches the
+IServiceConfigurationService constructor contract of the runtime resolver.
+The full native and program-loop assertions remain enabled.
