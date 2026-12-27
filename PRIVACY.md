@@ -87,3 +87,11 @@ author in the isolated in-memory test database. It does not retrieve real
 account names or create a production endpoint, store, recipient or
 retention rule. The existing native authorization and write checks remain
 part of the regression.
+
+## Bounded native activity summary regression (5.0.5)
+
+The smoke extends the existing isolated synthetic database fixture only.
+It uses fictional history, comment counts, names and grant changes to
+verify the native read boundary and summary query semantics. No real
+account or content is accessed, no production data, service, tool,
+recipient, retention or deletion policy is changed.

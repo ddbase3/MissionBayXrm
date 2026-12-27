@@ -425,3 +425,15 @@ the optional author name, preservation of rows with missing authors,
 unchanged default fields, reverse order, limit, parent filtering and denied
 name reads after permission withdrawal. Native write and delete assertions
 remain active. The fixture removes its added synthetic activity rows.
+
+## Bounded native activity summary regression (5.0.5)
+
+`test/Integration/XrmWriteSmoke.php` keeps the existing native regression
+fixture and adds checks of the bounded activity summary contract. With
+synthetic SQLite history the actual DataHawk compiler selects the earliest
+creation and latest non-read with deterministic ties and missing names,
+then counts comments and replies. The test verifies two limited queries
+plus one count, permission denial/withdrawal, owner/visitor equivalence,
+failed queries, absent logs and changed counts after deletion. Existing
+native read and write behavior is retained. The test does not connect to
+production data or introduce an agent tool or new service.
