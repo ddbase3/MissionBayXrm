@@ -79,3 +79,11 @@ including withdrawal. It does not read or modify deployment accounts,
 logs, comments, grants or personal information. No new production
 processing, recipient, storage or retention behavior is introduced by
 these tests.
+
+## Native activity author regression fixture
+
+The regression uses a synthetic stored author name and a synthetic missing
+author in the isolated in-memory test database. It does not retrieve real
+account names or create a production endpoint, store, recipient or
+retention rule. The existing native authorization and write checks remain
+part of the regression.

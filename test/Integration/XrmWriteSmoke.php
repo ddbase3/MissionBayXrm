@@ -199,19 +199,24 @@ expect((int)$activity->getComments($id)[0]['user_id']===42,'Native comment actor
 $ownerLogs = $activity->getLogs($id);
 $ownerComments = $activity->getComments($id);
 expect($ownerLogs !== [], 'Owner sees existing native activity logs');
+$nativeActions = array_column($ownerLogs, 'action');
+expect(in_array('new', $nativeActions, true) && in_array('change', $nativeActions, true),
+	'Native creation and update continue to record audit history');
 $assertActivityDenied = static function(string $message) use ($activity, $id, $q): void {
 	foreach (['getLogs' => 'base3system_syslog', 'getComments' => 'base3system_syscomment'] as $method => $table) {
-		$before = count($q->compiledSql);
-		try {
-			$activity->$method($id);
-			throw new LogicException('Unauthorized native activity read succeeded.');
-		} catch (\Base3\ResourceFoundation\Exception\AccessDeniedException) {
-			expect(true, $message . ': ' . $method);
+		foreach ([[], ['loadfullname' => true]] as $options) {
+			$before = count($q->compiledSql);
+			try {
+				$activity->$method($id, $options);
+				throw new LogicException('Unauthorized native activity read succeeded.');
+			} catch (\Base3\ResourceFoundation\Exception\AccessDeniedException) {
+				expect(true, $message . ': ' . $method);
+			}
+			expect(count(array_filter(
+				array_slice($q->compiledSql, $before),
+				static fn(string $sql): bool => str_contains($sql, 'FROM `' . $table . '`')
+			)) === 0, 'Denied actor never reaches the activity table: ' . $table);
 		}
-		expect(count(array_filter(
-			array_slice($q->compiledSql, $before),
-			static fn(string $sql): bool => str_contains($sql, 'FROM `' . $table . '`')
-		)) === 0, 'Denied actor never reaches the activity table: ' . $table);
 	}
 };
 $users->userId = 81;
@@ -229,6 +234,36 @@ $users->userId = 42;
 $users->groupIds = [3];
 expect($activity->getLogs($id) === $ownerLogs, 'Owner log reads recover after actor change');
 expect($activity->getComments($id) === $ownerComments, 'Owner comment reads recover after actor change');
+// Names come from the current stored author profile without hiding old activity.
+$q->database->nonQuery("UPDATE base3system_sysuser SET fullname='Fixture Author' WHERE id=42");
+$q->database->nonQuery("INSERT INTO base3system_syslog (entry_id,user_id,action,datetime) VALUES (" . $id . ",999,'read','2000-01-01 00:00:00')");
+$q->database->nonQuery("INSERT INTO base3system_syscomment (entry_id,user_id,comment,datetime) VALUES (" . $id . ",999,'Historical comment','2000-01-01 00:00:00')");
+foreach (['getLogs' => 'base3system_syslog', 'getComments' => 'base3system_syscomment'] as $method => $table) {
+	$plain = $activity->$method($id);
+	$projected = $activity->$method($id, ['loadfullname' => true]);
+	expect(count($plain) === count($projected), 'Author projection preserves every activity row: ' . $method);
+	expect((int)$projected[0]['user_id'] === 999 && array_key_exists('fullname', $projected[0])
+		&& $projected[0]['fullname'] === null, 'Missing author remains a row with null name: ' . $method);
+	$own = array_values(array_filter($projected, static fn(array $row): bool => (int)$row['user_id'] === 42));
+	expect($own !== [] && count(array_filter($own, static fn(array $row): bool => $row['fullname'] === 'Fixture Author'))
+		=== count($own), 'Existing authors have the stored full name: ' . $method);
+	$stripped = array_map(static function(array $row): array {
+		unset($row['fullname']);
+		return $row;
+	}, $projected);
+	expect($plain === $stripped, 'Name projection adds only the optional fullname field: ' . $method);
+	expect(!array_key_exists('fullname', $plain[0]), 'Default row shape remains unchanged: ' . $method);
+	expect($activity->$method($id, ['loadfullname' => true, 'reverse' => true, 'limit' => 1]) === [end($projected)],
+		'Projected reverse and limit preserve deterministic ordering: ' . $method);
+	$q->database->nonQuery('DELETE FROM ' . $table . ' WHERE entry_id=' . $id . ' AND user_id=999');
+}
+$projectedReplies = $activity->getComments($id, ['parent_id' => $cid, 'loadfullname' => true]);
+expect(count($projectedReplies) === 1 && (int)$projectedReplies[0]['id'] === (int)$reply
+	&& $projectedReplies[0]['fullname'] === 'Fixture Author', 'Parent filter combines with author projection');
+$q->database->nonQuery('UPDATE base3system_sysuser SET fullname=NULL WHERE id=42');
+expect($activity->getLogs($id) === $ownerLogs && $activity->getComments($id) === $ownerComments,
+	'Native activity records are unchanged after the synthetic fixture cleanup');
+
 denied(
 	fn()=>prepare(
 		'xrm_comment_delete',

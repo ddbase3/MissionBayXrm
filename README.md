@@ -417,3 +417,11 @@ verifies denied reads do not access the activity tables, and confirms the
 owner's reads still succeed. All earlier native write, file rollback,
 comment and permission tests remain active. The synthetic grant changes
 are fixture-only; no production authorization behavior is changed here.
+
+## Native activity author regression (5.0.4)
+
+The native write smoke extends the synthetic activity fixtures to verify
+the optional author name, preservation of rows with missing authors,
+unchanged default fields, reverse order, limit, parent filtering and denied
+name reads after permission withdrawal. Native write and delete assertions
+remain active. The fixture removes its added synthetic activity rows.
