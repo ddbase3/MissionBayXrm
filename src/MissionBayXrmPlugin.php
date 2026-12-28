@@ -21,10 +21,10 @@ use Base3\CoreFoundation\Api\ICheck;
 use Base3\CoreFoundation\Api\IContainer;
 use Base3\CoreFoundation\Api\IPlugin;
 use Base3\CoreFoundation\Authorization\Api\IAuthorizationService;
-use Base3\Memora\Api\IMemoraRoleResolver;
+use Base3\ResourceFoundation\Api\IEntityReaderIdentity;
 use Base3\MissionBayXrm\Provider\XrmEntryContentProvider;
-use Base3\Memora\Api\IMemoraInventoryReader;
-use Base3\Memora\Api\IMemoraInventoryGrantReader;
+use Base3\ResourceFoundation\Api\IEntityInventoryReader;
+use Base3\ResourceFoundation\Api\IEntityInventoryGrantReader;
 use Base3\ResourceFoundation\Api\IEntityStructureService;
 use Base3\MissionBay\Retrieval\DefaultRetrievalCollectionDefinition;
 use Base3\MissionBayXrm\EmbeddingFilter\XrmEntryTypeEmbeddingFilterCriterion;
@@ -52,17 +52,17 @@ class MissionBayXrmPlugin implements IPlugin, ICheck {
 			->set(
 				XrmEntryContentProvider::class,
 				fn($c) => new XrmEntryContentProvider(
-					$c->get(IMemoraInventoryReader::class),
-					$c->get(IMemoraInventoryGrantReader::class),
-					$c->get(IEntityTagService::class),
-					$c->get(IEntityRelationService::class)
+					$c->has(IEntityInventoryReader::class) ? $c->get(IEntityInventoryReader::class) : null,
+					$c->has(IEntityInventoryGrantReader::class) ? $c->get(IEntityInventoryGrantReader::class) : null,
+					$c->has(IEntityTagService::class) ? $c->get(IEntityTagService::class) : null,
+					$c->has(IEntityRelationService::class) ? $c->get(IEntityRelationService::class) : null
 				),
 				IContainer::SHARED | IContainer::NOOVERWRITE
 			)
 			->set(
 				XrmEntryTypeEmbeddingFilterCriterion::class,
 				fn($c) => new XrmEntryTypeEmbeddingFilterCriterion(
-					$c->get(IEntityStructureService::class),
+					$c->has(IEntityStructureService::class) ? $c->get(IEntityStructureService::class) : null,
 					$c->get(XrmEntryContentProvider::class)
 				),
 				IContainer::SHARED | IContainer::NOOVERWRITE
@@ -70,7 +70,7 @@ class MissionBayXrmPlugin implements IPlugin, ICheck {
 			->set(
 				XrmIncludeTagsEmbeddingFilterCriterion::class,
 				fn($c) => new XrmIncludeTagsEmbeddingFilterCriterion(
-					$c->get(IEntityTagService::class),
+					$c->has(IEntityTagService::class) ? $c->get(IEntityTagService::class) : null,
 					$c->get(XrmEntryContentProvider::class)
 				),
 				IContainer::SHARED | IContainer::NOOVERWRITE
@@ -78,7 +78,7 @@ class MissionBayXrmPlugin implements IPlugin, ICheck {
 			->set(
 				XrmExcludeTagsEmbeddingFilterCriterion::class,
 				fn($c) => new XrmExcludeTagsEmbeddingFilterCriterion(
-					$c->get(IEntityTagService::class),
+					$c->has(IEntityTagService::class) ? $c->get(IEntityTagService::class) : null,
 					$c->get(XrmEntryContentProvider::class)
 				),
 				IContainer::SHARED | IContainer::NOOVERWRITE
@@ -87,8 +87,8 @@ class MissionBayXrmPlugin implements IPlugin, ICheck {
 				XrmRetrievalCollectionDefinition::class,
 				fn($c) => new XrmRetrievalCollectionDefinition(
 					$c->get(DefaultRetrievalCollectionDefinition::class),
-					$c->get(IMemoraRoleResolver::class),
-					$c->get(IAuthorizationService::class)
+					$c->has(IEntityReaderIdentity::class) ? $c->get(IEntityReaderIdentity::class) : null,
+					$c->has(IAuthorizationService::class) ? $c->get(IAuthorizationService::class) : null
 				),
 				IContainer::SHARED | IContainer::NOOVERWRITE
 			);

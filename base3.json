@@ -2,8 +2,8 @@
 	"manifestVersion": 1,
 	"name": "MissionBayXrm",
 	"namespace": "Base3\\MissionBayXrm",
-	"version": "5.0.5",
-	"description": "XRM embedding and retrieval integration with live native Memora read, guarded write and structure administration tools",
+	"version": "5.0.6",
+	"description": "XRM embedding, retrieval and agent tools via shared resource capabilities.",
 	"license": "GPL-3.0-or-later",
 	"maintainers": [
 		{
@@ -14,10 +14,9 @@
 	],
 	"repository": "https://github.com/ddbase3/MissionBayXrm",
 	"dependencies": {
-		"CoreFoundation": ">=5.0.0",
+		"CoreFoundation": ">=5.1.12",
 		"AssistantFoundation": ">=5.0.0",
-		"MissionBay": ">=5.0.0",
-		"ResourceFoundation": ">=5.1.2",
-		"Memora": ">=5.1.7"
+		"MissionBay": ">=5.0.6",
+		"ResourceFoundation": ">=5.1.3"
 	}
 }

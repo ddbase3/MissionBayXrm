@@ -164,19 +164,64 @@ final class EmbeddingRefreshTestNativeQuery implements IMemoraQueryService {
 		}
 		$params = $where['params'];
 		if ($where['operator'] === 'AND') return $this->matchesEntry($params, $row);
-		$field = $params[0]['field'];
-		if (($params[0]['table'] ?? '') === 'base3system_systype' && $field === 'alias') $field = 'type';
-		if (!array_key_exists(
-			$field,
-			$row
-		)) throw new \LogicException('Missing native fixture field: ' . $field);
-		$value = $row[$field];
+		$value = $this->expressionValue($params[0], $row);
 		return match ($where['operator']) {
-			'=' => $value == $params[1],
-			'!=' => $value != $params[1],
-			'IN' => in_array($value, is_array($params[1]) ? $params[1] : array_slice($params,1), true),
-			'>' => $value > $params[1],
+			'=' => $value == $this->expressionValue($params[1], $row),
+			'!=' => $value != $this->expressionValue($params[1], $row),
+			'IN' => in_array($value, $this->selectionValues(array_slice($params, 1), $row), true),
+			'>' => $value > $this->expressionValue($params[1], $row),
 			default => throw new \LogicException('Unexpected native fixture predicate: ' . $where['operator'])
 		};
+	}
+
+	/**
+	 * Evaluate the expressions emitted by the actual Memora query extensions.
+	 * Reject unsupported fixture expressions instead of silently excluding rows.
+	 */
+	private function expressionValue(mixed $expression, array $row): mixed {
+		if (!is_array($expression)) return $expression;
+		switch ($expression['type'] ?? '') {
+			case 'fld':
+				$field = $expression['field'];
+				if (!array_key_exists($field, $row)) throw new \LogicException('Missing native fixture field: ' . $field);
+				return $row[$field];
+			case 'fn':
+				$params = $expression['params'];
+				if ($expression['function'] === 'CAST' && $params[1] === 'CHAR CHARACTER SET utf8mb4') {
+					return $this->expressionValue($params[0], $row);
+				}
+				if ($expression['function'] === 'CHAR') {
+					return implode('', array_map('chr', $params));
+				}
+				break;
+		}
+		throw new \LogicException('Unexpected native fixture expression.');
+	}
+
+	/**
+	 * Model both literal ID lists and Memora's native type catalogue subquery.
+	 * The entry is selected by type ID, not its preassembled display alias.
+	 */
+	private function selectionValues(array $expressions, array $row): array {
+		if (count($expressions) === 1 && is_array($expressions[0])) {
+			$selection = $expressions[0];
+			if (array_is_list($selection)) return $selection;
+			if (($selection['type'] ?? '') === 'subquery') {
+				$query = $selection['query'];
+				if ($query['type'] !== 'select' || $query['table'] !== 'base3system_systype'
+					|| count($query['fields']) !== 1) {
+					throw new \LogicException('Unexpected native fixture subquery.');
+				}
+				if ($this->failCatalogue) throw new \RuntimeException('Native catalogue unavailable.');
+				$values = [];
+				foreach ($this->typeCatalogue as $definition) {
+					if ($this->matchesEntry($query['where'], $definition)) {
+						$values[] = $this->expressionValue($query['fields'][0]['element'], $definition);
+					}
+				}
+				return $values;
+			}
+		}
+		return array_map(fn(mixed $expression): mixed => $this->expressionValue($expression, $row), $expressions);
 	}
 }

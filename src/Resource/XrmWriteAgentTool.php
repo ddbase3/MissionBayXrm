@@ -31,9 +31,9 @@ use Base3\CoreFoundation\Authorization\Dto\SubjectReference;
 use Base3\CoreFoundation\Translation\Api\ITranslation;
 use Base3\CoreFoundation\Usermanager\Api\IUsermanager;
 use Base3\CoreFoundation\Usermanager\Permission;
-use Base3\Memora\Api\IMemoraEntryWriteService;
-use Base3\Memora\Api\IMemoraSystemTagCatalog;
-use Base3\Memora\Query\EntryReadFields;
+use Base3\ResourceFoundation\Api\IEntityTransactionalWriteService;
+use Base3\ResourceFoundation\Api\IEntitySystemTagCatalog;
+use Base3\ResourceFoundation\Model\EntityFieldPolicy;
 use Base3\MissionBay\Api\IAgentMutationGuardedTool;
 use Base3\MissionBay\Api\IAgentTool;
 use Base3\MissionBay\Audit\AgentToolAuditContext;
@@ -60,18 +60,18 @@ final class XrmWriteAgentTool extends AbstractAgentResource implements IAgentToo
 	private ?array $validated = null;
 
 	public function __construct(
-		private readonly IMemoraEntryWriteService $entries,
-		private readonly IEntityStructureService $structure,
-		private readonly IEntityTagService $tags,
-		private readonly IMemoraSystemTagCatalog $tagCatalog,
-		private readonly IEntityRelationService $relations,
-		private readonly IEntityMetadataService $metadata,
-		private readonly IEntityActivityService $activity,
-		private readonly IEntityFileService $files,
-		private readonly IEntityUserDataService $userData,
-		private readonly IAuthorizationService $authorization,
-		private readonly IAuthorizationAdministrationService $administration,
-		private readonly IUsermanager $users,
+		private readonly ?IEntityTransactionalWriteService $entries,
+		private readonly ?IEntityStructureService $structure,
+		private readonly ?IEntityTagService $tags,
+		private readonly ?IEntitySystemTagCatalog $tagCatalog,
+		private readonly ?IEntityRelationService $relations,
+		private readonly ?IEntityMetadataService $metadata,
+		private readonly ?IEntityActivityService $activity,
+		private readonly ?IEntityFileService $files,
+		private readonly ?IEntityUserDataService $userData,
+		private readonly ?IAuthorizationService $authorization,
+		private readonly ?IAuthorizationAdministrationService $administration,
+		private readonly ?IUsermanager $users,
 		private readonly ITranslation $translation,
 		?string $id = null
 	) {
@@ -99,7 +99,23 @@ final class XrmWriteAgentTool extends AbstractAgentResource implements IAgentToo
 		return ['type' => 'array', 'items' => $items, 'maxItems' => $max, 'uniqueItems' => true];
 	}
 
+	private function isAvailable(): bool {
+		return $this->entries !== null &&
+			$this->structure !== null &&
+			$this->tags !== null &&
+			$this->tagCatalog !== null &&
+			$this->relations !== null &&
+			$this->metadata !== null &&
+			$this->activity !== null &&
+			$this->files !== null &&
+			$this->userData !== null &&
+			$this->authorization !== null &&
+			$this->administration !== null &&
+			$this->users !== null;
+	}
+
 	public function getToolDefinitions(): array {
+		if (!$this->isAvailable()) return [];
 		$id = ['type' => 'integer', 'minimum' => 1];
 		$string = ['type' => 'string', 'minLength' => 1, 'maxLength' => 512];
 		$long = ['type' => 'string', 'maxLength' => 65536];
@@ -401,6 +417,7 @@ final class XrmWriteAgentTool extends AbstractAgentResource implements IAgentToo
 	}
 
 	private function requireArguments(string $name, array $arguments): void {
+		if (!$this->isAvailable()) throw new \DomainException($this->text('denied'));
 		foreach ($this->getToolDefinitions() as $definition) {
 			if ($definition['function']['name'] !== $name) continue;
 			if (!(new JsonSchemaValidator())->validate(
@@ -436,6 +453,7 @@ final class XrmWriteAgentTool extends AbstractAgentResource implements IAgentToo
 		AgentMutationCommitSnapshot $snapshot,
 		IAgentContext $context
 	): AgentActionReview {
+		if (!$this->isAvailable()) throw new \DomainException($this->text('denied'));
 		if ($snapshot->getActionId() !== $action->getId() || !is_array($snapshot->getMetadata()['review'] ?? null)) throw new \InvalidArgumentException('Invalid XRM review snapshot.');
 		$review = $snapshot->getMetadata()['review'];
 		return new AgentActionReview(
@@ -968,18 +986,18 @@ final class XrmWriteAgentTool extends AbstractAgentResource implements IAgentToo
 			$type = $field['type'];
 			if ($value === null) {
 				if (!$field['nullable']) throw new \InvalidArgumentException('Required field cannot be cleared.');
-			} elseif (in_array($type, EntryReadFields::TEXT_TYPES, true)) {
+			} elseif (in_array($type, EntityFieldPolicy::TEXT_TYPES, true)) {
 				if (!is_string($value) || !preg_match(
 					'//u',
 					$value
 				)) throw new \InvalidArgumentException('Expected text.');
 			} elseif (in_array($type, ['int', 'integer'], true)) {
 				if (!is_int($value)) throw new \InvalidArgumentException('Expected integer.');
-			} elseif (in_array($type, EntryReadFields::NUMERIC_TYPES, true)) {
+			} elseif (in_array($type, EntityFieldPolicy::NUMERIC_TYPES, true)) {
 				if ((!is_int($value) && !is_float($value)) || !is_finite((float)$value)) throw new \InvalidArgumentException('Expected finite number.');
 			} elseif (in_array($type, ['bool', 'boolean'], true)) {
 				if (!is_bool($value)) throw new \InvalidArgumentException('Expected boolean.');
-			} elseif (in_array($type, EntryReadFields::DATE_TYPES, true)) {
+			} elseif (in_array($type, EntityFieldPolicy::DATE_TYPES, true)) {
 				$format = match ($type) { 'date' => 'Y-m-d', 'time' => 'H:i:s', default => 'Y-m-d H:i:s' };
 				$date = is_string($value) ? \DateTimeImmutable::createFromFormat(
 					'!' . $format,
@@ -1001,7 +1019,7 @@ final class XrmWriteAgentTool extends AbstractAgentResource implements IAgentToo
 	private function jsonValue(mixed $value): mixed {
 		if ($value instanceof \stdClass) return (object)$this->jsonValue(get_object_vars($value));
 		if (is_array($value)) foreach ($value as $key => $child) {
-			if (is_string($key) && !EntryReadFields::allowedMetadataKey($key)) throw new \InvalidArgumentException('Protected metadata field.');
+			if (is_string($key) && !EntityFieldPolicy::allowedMetadataKey($key)) throw new \InvalidArgumentException('Protected metadata field.');
 			$value[$key] = $this->jsonValue($child);
 		}
 		return $value;
@@ -1010,7 +1028,7 @@ final class XrmWriteAgentTool extends AbstractAgentResource implements IAgentToo
 	private function metadataValues(array $values): array {
 		$out = [];
 		foreach ($values as $key => $value) {
-			if (!is_string($key) || $key === '' || $key !== trim($key) || !EntryReadFields::allowedMetadataKey($key) || $value === null) throw new \InvalidArgumentException('Invalid metadata key or value; use remove to delete.');
+			if (!is_string($key) || $key === '' || $key !== trim($key) || !EntityFieldPolicy::allowedMetadataKey($key) || $value === null) throw new \InvalidArgumentException('Invalid metadata key or value; use remove to delete.');
 			$out[$key] = $this->jsonValue($value);
 		}
 		return $out;
@@ -1025,7 +1043,7 @@ final class XrmWriteAgentTool extends AbstractAgentResource implements IAgentToo
 			$set = $this->metadataValues($delta['set'] ?? []);
 			$remove = $this->strings($delta['remove'] ?? []);
 		}
-		foreach ($remove as $key) if (!EntryReadFields::allowedMetadataKey($key) || $key !== trim($key)) throw new \InvalidArgumentException('Protected or invalid metadata key.');
+		foreach ($remove as $key) if (!EntityFieldPolicy::allowedMetadataKey($key) || $key !== trim($key)) throw new \InvalidArgumentException('Protected or invalid metadata key.');
 		if (array_intersect(
 			array_keys($set),
 			$remove
@@ -1081,7 +1099,7 @@ final class XrmWriteAgentTool extends AbstractAgentResource implements IAgentToo
 
 	private function safeReview(array $values): array {
 		foreach ($values as $key => $value) {
-			if (is_string($key) && !EntryReadFields::allowedMetadataKey($key)) unset($values[$key]);
+			if (is_string($key) && !EntityFieldPolicy::allowedMetadataKey($key)) unset($values[$key]);
 			elseif (is_array($value)) $values[$key] = $this->safeReview($value);
 			elseif ($value instanceof \stdClass) $values[$key] = (object)$this->safeReview(get_object_vars($value));
 		}

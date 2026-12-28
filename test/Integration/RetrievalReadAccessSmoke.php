@@ -24,7 +24,7 @@ use Base3\Core\Authorization\Base3System\Base3SystemAuthorizationService;
 use Base3\Core\ServiceLocator;
 use Base3\CoreFoundation\Api\IContainer;
 use Base3\CoreFoundation\Authorization\Api\IAuthorizationService;
-use Base3\Memora\Api\IMemoraRoleResolver;
+use Base3\ResourceFoundation\Api\IEntityReaderIdentity;
 use Base3\Memora\Service\MemoraResourceAuthorizationService;
 use Base3\Memora\Service\MemoraRoleResolver;
 use Base3\MissionBay\Api\IRetrievalCollectionSchema;
@@ -216,7 +216,7 @@ $authorization = new AuthorizationMultiplexer(
 	]
 );
 $container->set(DefaultRetrievalCollectionDefinition::class, $base, IContainer::SHARED);
-$container->set(IMemoraRoleResolver::class, $roles, IContainer::SHARED);
+$container->set(IEntityReaderIdentity::class, $roles, IContainer::SHARED);
 $container->set(IAuthorizationService::class, $authorization, IContainer::SHARED);
 (new MissionBayXrmPlugin($container))->init();
 $xrm = $container->get(XrmRetrievalCollectionDefinition::class);

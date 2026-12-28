@@ -24,6 +24,9 @@ use Base3\Core\Event\EventManager;
 use Base3\Core\ServiceLocator;
 use Base3\Core\Usermanager\No\NoUsermanager;
 use Base3\CoreFoundation\Api\IContainer;
+use Base3\ResourceFoundation\Api\IEntityInventoryReader;
+use Base3\ResourceFoundation\Api\IEntityInventoryGrantReader;
+use Base3\ResourceFoundation\Event\EntryChangedEvent;
 use Base3\CoreFoundation\Authorization\Dto\ResourceReference;
 use Base3\CoreFoundation\Authorization\Dto\SubjectReference;
 use Base3\CoreFoundation\Event\Api\IEventManager;
@@ -179,7 +182,9 @@ $db = new EmbeddingRefreshTestQueueDatabase();
 $factory = new EmbeddingRefreshTestFactory();
 $runner = new EmbeddingInventoryRunner($db, $state, $repo, new EmbeddingFilterEvaluator($map), $map);
 $scheduler = new EmbeddingOrchestratorScheduler($repo, $factory, $state, $runner);
-$container->set(IEventManager::class, $events, IContainer::SHARED)
+$container->set(IEntityInventoryReader::class, $entries, IContainer::SHARED)
+	->set(IEntityInventoryGrantReader::class, $grants, IContainer::SHARED)
+	->set(IEventManager::class, $events, IContainer::SHARED)
 	->set(IEmbeddingOrchestratorScheduler::class, $scheduler, IContainer::SHARED)
 	->set(MissionBayXrmPlugin::getName(), new MissionBayXrmPlugin($container), IContainer::SHARED);
 $observed = [];
@@ -195,6 +200,8 @@ $hook->handle('bootstrap.start');
 check($db->requests === [], 'Event integration ran before migrations.');
 $hook->handle('bootstrap.migrated');
 $hook->handle('bootstrap.migrated');
+$events->fire(new EntryChangedEvent('foreign', 'updated', 22));
+check($db->requests === [], 'Foreign source must not trigger XRM inventory refresh.');
 $native->applyTransaction = static function(array $queries) use ($native): void { $native->tags[22] = [
 	'keep',
 	'new'
@@ -344,6 +351,7 @@ check(count($observed) === $beforeEvents && $db->requests === [], 'Denied change
 $native->entries[22]['access'] = 'edit';
 $native->relations[22] = [23];
 $native->applyTransaction = null;
+$native->entries[24] = nativeRow(24);
 $relations->replaceRelations(22, [24]);
 check(end($observed)[0]->entryIds === [22, 23, 24], 'Relation replacement omitted old/new peers.');
 $runner->run('scope-a', $source); $runner->run('scope-b', $source);
@@ -646,6 +654,11 @@ $repo->saveConfig(
 	],
 	true
 );
+$native->typeCatalogue = [
+	['id' => 2, 'alias' => 'text', 'dbtable' => '', 'primary' => 'id'],
+	['id' => 3, 'alias' => 'contact', 'dbtable' => '', 'primary' => 'id'],
+	['id' => 4, 'alias' => 'project', 'dbtable' => '', 'primary' => 'id']
+];
 $native->entries = $native->tags = $native->groups = $native->users = $native->relations = [];
 for ($i = 1; $i <= 2101; $i++) {
 	$alias = $i >= 891 && $i <= 1590 ? 'project' : ($i === 2101 ? 'text' : 'contact');
@@ -685,16 +698,20 @@ check(
 	'Excluded types consumed the native page.'
 );
 $sql = (new MysqlReportQueryCompiler(new MemoraQuerySchemaProvider()))->compile(end($native->queries))->sql;
+// The actual compiler encodes text as UTF-8 byte literals, not quoted SQL strings.
 check(
 	str_contains(
 		$sql,
-		"'project'"
+		'CAST(CHAR(112, 114, 111, 106, 101, 99, 116) AS CHAR CHARACTER SET UTF8MB4)'
 	) && str_contains(
 		$sql,
-		"'text'"
+		'CAST(CHAR(116, 101, 120, 116) AS CHAR CHARACTER SET UTF8MB4)'
 	) && str_contains(
 		$sql,
-		'`base3system_systype`.`alias`'
+		'CAST(`base3system_systype`.`alias` AS CHAR CHARACTER SET UTF8MB4)'
+	) && str_contains(
+		$sql,
+		'`base3system_sysentry`.`type_id` IN (SELECT'
 	) && str_contains(
 		$sql,
 		'LIMIT 2'

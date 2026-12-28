@@ -22,12 +22,12 @@ use Base3\AssistantFoundation\Dto\EmbeddingSourceReference;
 use Base3\AssistantFoundation\Dto\RetrievalIndexItem;
 use Base3\CoreFoundation\Authorization\Dto\AuthorizationGrant;
 use Base3\CoreFoundation\Authorization\Api\IAuthorizationService;
-use Base3\Memora\Api\IMemoraRoleResolver;
+use Base3\ResourceFoundation\Api\IEntityReaderIdentity;
 use Base3\CoreFoundation\Authorization\Dto\ResourceReference;
 use Base3\CoreFoundation\Authorization\Dto\SubjectReference;
 use Base3\CoreFoundation\Usermanager\Permission;
-use Base3\Memora\Api\IMemoraInventoryReader;
-use Base3\Memora\Api\IMemoraInventoryGrantReader;
+use Base3\ResourceFoundation\Api\IEntityInventoryReader;
+use Base3\ResourceFoundation\Api\IEntityInventoryGrantReader;
 use Base3\MissionBay\Api\IRetrievalCollectionConfigRepository;
 use Base3\MissionBay\Retrieval\DefaultRetrievalCollectionDefinition;
 use Base3\MissionBayXrm\Embedding\XrmEmbeddingSourceDefinition;
@@ -50,7 +50,7 @@ final class XrmEntryContentProviderTest extends TestCase {
 	private const UUID = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 
 	public function testAllEntriesAreEligibleAndNativeReaderIdsArePreserved(): void {
-		$entries = $this->createStub(IMemoraInventoryReader::class);
+		$entries = $this->createStub(IEntityInventoryReader::class);
 		$entries->method('getInventoryEntries')->willReturn([$this->row()]);
 		$entries->method('getInventoryEntry')->willReturn(
 			$this->row() + [
@@ -60,7 +60,7 @@ final class XrmEntryContentProviderTest extends TestCase {
 				]
 			]
 		);
-		$grants = $this->createStub(IMemoraInventoryGrantReader::class);
+		$grants = $this->createStub(IEntityInventoryGrantReader::class);
 		$resource = new ResourceReference('xrm', 'entry', 22);
 		$grants->method('getInventoryGrants')->willReturn(
 			[
@@ -104,7 +104,7 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$repo->method('hasCollection')->willReturn(true);
 		$definition = new XrmRetrievalCollectionDefinition(
 			new DefaultRetrievalCollectionDefinition($repo),
-			$this->createStub(IMemoraRoleResolver::class),
+			$this->createStub(IEntityReaderIdentity::class),
 			$this->createStub(IAuthorizationService::class)
 		);
 		$item = new RetrievalIndexItem(
@@ -123,7 +123,7 @@ final class XrmEntryContentProviderTest extends TestCase {
 	}
 
 	public function testTypeCriterionUsesCurrentNativeTypeAndEmptySelectionIncludesNone(): void {
-		$entries = $this->createStub(IMemoraInventoryReader::class);
+		$entries = $this->createStub(IEntityInventoryReader::class);
 		$entries->method('getInventoryEntry')->willReturn($this->row());
 		$structure = $this->createStub(IEntityStructureService::class);
 		$structure->method('getTypes')->willReturn([['alias' => 'text'], ['alias' => 'project']]);
@@ -131,7 +131,7 @@ final class XrmEntryContentProviderTest extends TestCase {
 			$structure,
 			$this->provider(
 				$entries,
-				$this->createStub(IMemoraInventoryGrantReader::class)
+				$this->createStub(IEntityInventoryGrantReader::class)
 			)
 		);
 		self::assertSame(
@@ -150,11 +150,11 @@ final class XrmEntryContentProviderTest extends TestCase {
 	}
 
 	public function testReaderListsAreNumericUniqueAndRespectNativePublicModes(): void {
-		$entries = $this->createStub(IMemoraInventoryReader::class);
+		$entries = $this->createStub(IEntityInventoryReader::class);
 		$entries->method('getInventoryEntry')->willReturn($this->row() + ['data' => ['name' => 'Private']]);
 		$resource = new ResourceReference('xrm', 'entry', 22);
 		foreach (['owner' => 0, 'moderator' => 1, 'visitor' => 1] as $mode => $public) {
-			$grants = $this->createStub(IMemoraInventoryGrantReader::class);
+			$grants = $this->createStub(IEntityInventoryGrantReader::class);
 			$grants->method('getInventoryGrants')->willReturn(
 				[
 					new AuthorizationGrant(
@@ -229,7 +229,7 @@ final class XrmEntryContentProviderTest extends TestCase {
 	}
 
 	public function testTagCriteriaAndEveryChunkUseCurrentNativeTags(): void {
-		$entries = $this->createStub(IMemoraInventoryReader::class);
+		$entries = $this->createStub(IEntityInventoryReader::class);
 		$entries->method('getInventoryEntries')->willReturn([$this->row()]);
 		$entries->method('getInventoryEntry')->willReturn(
 			$this->row() + [
@@ -251,7 +251,7 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$tags->method('getEntryTags')->willReturnCallback(static function() use (&$current): array { return $current; });
 		$provider = new XrmEntryContentProvider(
 			$entries,
-			$this->createStub(IMemoraInventoryGrantReader::class),
+			$this->createStub(IEntityInventoryGrantReader::class),
 			$tags,
 			$relations
 		);
@@ -277,7 +277,7 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$repo->method('hasCollection')->willReturn(true);
 		$definition = new XrmRetrievalCollectionDefinition(
 			new DefaultRetrievalCollectionDefinition($repo),
-			$this->createStub(IMemoraRoleResolver::class),
+			$this->createStub(IEntityReaderIdentity::class),
 			$this->createStub(IAuthorizationService::class)
 		);
 		self::assertSame('integer', $definition->getPayloadSchema('xrm')['users']['type']);
@@ -342,7 +342,7 @@ final class XrmEntryContentProviderTest extends TestCase {
 		$repo->method('hasCollection')->willReturn(true);
 		$definition = new XrmRetrievalCollectionDefinition(
 			new DefaultRetrievalCollectionDefinition($repo),
-			$this->createStub(IMemoraRoleResolver::class),
+			$this->createStub(IEntityReaderIdentity::class),
 			$this->createStub(IAuthorizationService::class)
 		);
 		$schema = $definition->getPayloadSchema('xrm');
@@ -414,11 +414,11 @@ final class XrmEntryContentProviderTest extends TestCase {
 	}
 
 	public function testAbsentTypedDataPreservesNativeEntry(): void {
-		$entries = $this->createStub(IMemoraInventoryReader::class);
+		$entries = $this->createStub(IEntityInventoryReader::class);
 		$entries->method('getInventoryEntry')->willReturn($this->row() + ['name' => 'Name only']);
 		$content = $this->provider(
 			$entries,
-			$this->createStub(IMemoraInventoryGrantReader::class)
+			$this->createStub(IEntityInventoryGrantReader::class)
 		)->fetchContent(
 			self::UUID,
 			null,
@@ -449,12 +449,12 @@ final class XrmEntryContentProviderTest extends TestCase {
 	}
 
 	public function testMalformedTypedDataIsNotTreatedAsAbsence(): void {
-		$entries = $this->createStub(IMemoraInventoryReader::class);
+		$entries = $this->createStub(IEntityInventoryReader::class);
 		$entries->method('getInventoryEntry')->willReturn($this->row() + ['data' => null]);
 		$this->expectExceptionMessage('Invalid native XRM typed data for entry ID 22.');
 		$this->provider(
 			$entries,
-			$this->createStub(IMemoraInventoryGrantReader::class)
+			$this->createStub(IEntityInventoryGrantReader::class)
 		)->fetchContent(
 			self::UUID,
 			null,
@@ -463,12 +463,12 @@ final class XrmEntryContentProviderTest extends TestCase {
 	}
 
 	public function testReadFailureIsNotReportedAsMissingContent(): void {
-		$entries = $this->createStub(IMemoraInventoryReader::class);
+		$entries = $this->createStub(IEntityInventoryReader::class);
 		$entries->method('getInventoryEntry')->willThrowException(new \RuntimeException('Native read failed.'));
 		$this->expectExceptionMessage('Native read failed.');
 		$this->provider(
 			$entries,
-			$this->createStub(IMemoraInventoryGrantReader::class)
+			$this->createStub(IEntityInventoryGrantReader::class)
 		)->fetchContent(
 			self::UUID,
 			null,
@@ -477,8 +477,8 @@ final class XrmEntryContentProviderTest extends TestCase {
 	}
 
 	private function provider(
-		IMemoraInventoryReader $entries,
-		IMemoraInventoryGrantReader $grants
+		IEntityInventoryReader $entries,
+		IEntityInventoryGrantReader $grants
 	): XrmEntryContentProvider {
 		return new XrmEntryContentProvider(
 			$entries,

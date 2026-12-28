@@ -24,7 +24,7 @@ use Base3\CoreFoundation\Authorization\Dto\AuthorizationDecision;
 use Base3\CoreFoundation\Authorization\Dto\AuthorizationRequest;
 use Base3\CoreFoundation\Authorization\Dto\ResourceReference;
 use Base3\CoreFoundation\Usermanager\Permission;
-use Base3\Memora\Api\IMemoraRoleResolver;
+use Base3\ResourceFoundation\Api\IEntityReaderIdentity;
 use Base3\MissionBay\Api\IRetrievalCollectionReadAccess;
 use Base3\MissionBay\Api\IRetrievalCollectionSchema;
 use Base3\MissionBay\Retrieval\DefaultRetrievalCollectionDefinition;
@@ -53,8 +53,8 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 
 	public function __construct(
 		private readonly DefaultRetrievalCollectionDefinition $base,
-		private readonly IMemoraRoleResolver $roles,
-		private readonly IAuthorizationService $authorization
+		private readonly ?IEntityReaderIdentity $roles,
+		private readonly ?IAuthorizationService $authorization
 	) {}
 
 	public static function getName(): string {
@@ -293,6 +293,7 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 	}
 
 	public function getReadFilter(string $collectionKey): ?array {
+		if ($this->roles === null || $this->authorization === null) throw new \RuntimeException('xrm_reader_identity_unavailable');
 		$this->base->getBackendCollectionName($collectionKey);
 		// Memora's own query extensions recognize this exact native permission.
 		// Even for entry administrators, every candidate still needs entry/view.
@@ -314,6 +315,7 @@ final class XrmRetrievalCollectionDefinition implements IRetrievalCollectionSche
 	}
 
 	public function getReadablePayloadKeys(string $collectionKey, array $payloads): array {
+		if ($this->roles === null || $this->authorization === null) throw new \RuntimeException('xrm_reader_identity_unavailable');
 		$this->base->getBackendCollectionName($collectionKey);
 		$requests = [];
 		$entries = [];

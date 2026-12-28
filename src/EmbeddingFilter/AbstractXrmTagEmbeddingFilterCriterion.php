@@ -29,7 +29,7 @@ use Base3\MissionBayXrm\Provider\XrmEntryContentProvider;
 abstract class AbstractXrmTagEmbeddingFilterCriterion extends AbstractEmbeddingFilterCriterion {
 
 	public function __construct(
-		private readonly IEntityTagService $tags,
+		private readonly ?IEntityTagService $tags,
 		private readonly XrmEntryContentProvider $provider
 	) {}
 
@@ -43,6 +43,7 @@ abstract class AbstractXrmTagEmbeddingFilterCriterion extends AbstractEmbeddingF
 	 * @throws \RuntimeException On malformed catalogue rows or failed native reads.
 	 */
 	public function getSchema(): array {
+		if (!($this->provider->isActive() && $this->tags !== null)) return ['type' => 'object', 'not' => ['type' => 'object']];
 		$tags = [];
 		foreach ($this->tags->getTags() as $row) {
 			if (!is_array($row) || !array_key_exists(
@@ -75,10 +76,12 @@ abstract class AbstractXrmTagEmbeddingFilterCriterion extends AbstractEmbeddingF
 	}
 
 	public function normalizeConfig(array $config): array {
+		if (!($this->provider->isActive() && $this->tags !== null)) throw new \RuntimeException('XRM inventory criterion is unavailable.');
 		return ['values' => $this->normalizeValues($config, true)];
 	}
 
 	public function matches(EmbeddingSourceReference $source, array $config): bool {
+		if (!($this->provider->isActive() && $this->tags !== null)) throw new \RuntimeException('XRM inventory criterion is unavailable.');
 		$this->assertSource($source);
 		if ($source->sourceKind !== $this->provider->getSourceKind() || $source->containerId !== null
 			|| $source->itemId === null || !ctype_digit($source->itemId)) throw new \InvalidArgumentException('Invalid XRM filter source.');

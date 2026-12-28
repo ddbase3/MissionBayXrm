@@ -56,7 +56,7 @@ final class MissionBayXrmPluginTest extends TestCase {
 		$plugin = new MissionBayXrmPlugin($container);
 		$plugin->init();
 
-		$this->assertCount(4, $calls);
+		$this->assertCount(6, $calls);
 
 		$this->assertSame(MissionBayXrmPlugin::getName(), $calls[0]['name']);
 		$this->assertSame(IContainer::SHARED, $calls[0]['flags']);
@@ -65,6 +65,8 @@ final class MissionBayXrmPluginTest extends TestCase {
 			[
 				\Base3\MissionBayXrm\Provider\XrmEntryContentProvider::class,
 				\Base3\MissionBayXrm\EmbeddingFilter\XrmEntryTypeEmbeddingFilterCriterion::class,
+				\Base3\MissionBayXrm\EmbeddingFilter\XrmIncludeTagsEmbeddingFilterCriterion::class,
+				\Base3\MissionBayXrm\EmbeddingFilter\XrmExcludeTagsEmbeddingFilterCriterion::class,
 				\Base3\MissionBayXrm\Retrieval\XrmRetrievalCollectionDefinition::class
 			],
 			array_column(array_slice($calls, 1), 'name')

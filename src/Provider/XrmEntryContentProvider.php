@@ -24,8 +24,8 @@ use Base3\AssistantFoundation\Base\AbstractEmbeddingContentProvider;
 use Base3\AssistantFoundation\Dto\ContentBatchDto;
 use Base3\AssistantFoundation\Dto\ContentCursorDto;
 use Base3\AssistantFoundation\Dto\ContentUnitDto;
-use Base3\Memora\Api\IMemoraInventoryReader;
-use Base3\Memora\Api\IMemoraInventoryGrantReader;
+use Base3\ResourceFoundation\Api\IEntityInventoryReader;
+use Base3\ResourceFoundation\Api\IEntityInventoryGrantReader;
 use Base3\ResourceFoundation\Api\IEntityRelationService;
 use Base3\ResourceFoundation\Api\IEntityTagService;
 use Base3\MissionBayXrm\Resource\XrmAccountMetaParserAgentResource;
@@ -39,10 +39,10 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 	private const CURSOR_DATE = '1970-01-01 00:00:00';
 
 	public function __construct(
-		private readonly IMemoraInventoryReader $entries,
-		private readonly IMemoraInventoryGrantReader $grants,
-		private readonly IEntityTagService $tags,
-		private readonly IEntityRelationService $relations
+		private readonly ?IEntityInventoryReader $entries,
+		private readonly ?IEntityInventoryGrantReader $grants,
+		private readonly ?IEntityTagService $tags,
+		private readonly ?IEntityRelationService $relations
 	) {}
 
 	public static function getName(): string {
@@ -50,7 +50,12 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 	}
 
 	public function isActive() {
-		return true;
+		return $this->entries !== null && $this->grants !== null
+			&& $this->tags !== null && $this->relations !== null;
+	}
+
+	private function requireInventory(): void {
+		if (!$this->isActive()) throw new \RuntimeException('XRM inventory is not available on this installation.');
 	}
 
 	public function getSourceSystem(): string {
@@ -65,6 +70,7 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 	 * {@inheritDoc}
 	 */
 	public function fetchChanged(ContentCursorDto $cursor, int $limit, array $filters = []): ContentBatchDto {
+		$this->requireInventory();
 		if ($cursor->changedAt !== self::CURSOR_DATE || $cursor->changedId < 0 || $limit <= 0) {
 			throw new \InvalidArgumentException('Invalid XRM inventory cursor or limit.');
 		}
@@ -93,6 +99,7 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 	 * {@inheritDoc}
 	 */
 	public function fetchUnitBySourceIntId(int $sourceIntId): ?ContentUnitDto {
+		$this->requireInventory();
 		if ($sourceIntId <= 0) throw new \InvalidArgumentException('Invalid XRM entry ID.');
 		$row = $this->entries->getInventoryEntry($sourceIntId);
 		if ($row === null) return null;
@@ -209,6 +216,7 @@ final class XrmEntryContentProvider extends AbstractEmbeddingContentProvider imp
 	}
 
 	private function readEntry(string $uuid, int $id, bool $withPayload): ?array {
+		$this->requireInventory();
 		if ($id <= 0 || !preg_match(
 			'/^[0-9A-F]{32}$/D',
 			$uuid

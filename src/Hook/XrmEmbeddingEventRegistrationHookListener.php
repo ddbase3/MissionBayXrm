@@ -20,9 +20,11 @@ namespace Base3\MissionBayXrm\Hook;
 use Base3\CoreFoundation\Api\IContainer;
 use Base3\CoreFoundation\Event\Api\IEventManager;
 use Base3\CoreFoundation\Hook\Api\IHookListener;
-use Base3\Memora\Event\MemoraEntryChangedEvent;
+use Base3\ResourceFoundation\Event\EntryChangedEvent;
 use Base3\MissionBay\Api\IEmbeddingOrchestratorScheduler;
 use Base3\MissionBayXrm\MissionBayXrmPlugin;
+use Base3\ResourceFoundation\Api\IEntityInventoryReader;
+use Base3\ResourceFoundation\Api\IEntityInventoryGrantReader;
 
 /**
  * Registers only native change notifications, after the shared schema is ready.
@@ -42,10 +44,13 @@ final class XrmEmbeddingEventRegistrationHookListener implements IHookListener {
 	}
 
 	public function handle(string $hookName, ...$args) {
-		if ($hookName !== 'bootstrap.migrated' || $this->registered || !$this->container->has(MissionBayXrmPlugin::getName())) return null;
+		if ($hookName !== 'bootstrap.migrated' || $this->registered || !$this->container->has(MissionBayXrmPlugin::getName())
+			|| !$this->container->has(IEntityInventoryReader::class)
+			|| !$this->container->has(IEntityInventoryGrantReader::class)) return null;
 		$this->container->get(IEventManager::class)->on(
-			MemoraEntryChangedEvent::class,
-			function(MemoraEntryChangedEvent $event): void {
+			'*EntryChangedEvent',
+			function(object|string $event): void {
+				if (!$event instanceof EntryChangedEvent || $event->sourceSystem !== 'xrm') return;
 				$this->container->get(IEmbeddingOrchestratorScheduler::class)->requestRefreshForSource(
 					'xrm',
 					'entry',

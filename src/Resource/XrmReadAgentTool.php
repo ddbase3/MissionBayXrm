@@ -24,9 +24,9 @@ use Base3\CoreFoundation\Authorization\Dto\AuthorizationRequest;
 use Base3\CoreFoundation\Authorization\Dto\ResourceReference;
 use Base3\CoreFoundation\Usermanager\Permission;
 use Base3\CoreFoundation\Translation\Api\ITranslation;
-use Base3\Memora\Api\IMemoraEntryReadService;
-use Base3\Memora\Api\IMemoraSystemTagCatalog;
-use Base3\Memora\Api\IMemoraTypeCatalog;
+use Base3\ResourceFoundation\Api\IEntityReadService;
+use Base3\ResourceFoundation\Api\IEntitySystemTagCatalog;
+use Base3\ResourceFoundation\Api\IEntityTypeCatalog;
 use Base3\MissionBay\Api\IAgentTool;
 use Base3\MissionBay\Orchestrator\Validation\JsonSchemaValidator;
 use Base3\MissionBay\Resource\AbstractAgentResource;
@@ -36,7 +36,7 @@ use Base3\ResourceFoundation\Api\IEntityStructureService;
 use Base3\ResourceFoundation\Api\IEntityTagService;
 use Base3\ResourceFoundation\Api\IEntityUserDataService;
 use Base3\CoreFoundation\Usermanager\Api\IUsermanager;
-use Base3\Memora\Query\EntryReadFields;
+use Base3\ResourceFoundation\Model\EntityFieldPolicy;
 
 /**
  * Live native XRM read operations. Query execution and selection belong to Memora.
@@ -57,17 +57,17 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 	private const DEFAULT_INCLUDE = ['data', 'system_tags', 'metadata'];
 
 	public function __construct(
-		private readonly IMemoraEntryReadService $entries,
-		private readonly IEntityStructureService $structure,
-		private readonly IMemoraTypeCatalog $typeCatalog,
-		private readonly IEntityTagService $tags,
-		private readonly IMemoraSystemTagCatalog $tagCatalog,
-		private readonly IEntityActivityService $activity,
-		private readonly IEntityFileService $files,
-		private readonly IAuthorizationService $authorization,
+		private readonly ?IEntityReadService $entries,
+		private readonly ?IEntityStructureService $structure,
+		private readonly ?IEntityTypeCatalog $typeCatalog,
+		private readonly ?IEntityTagService $tags,
+		private readonly ?IEntitySystemTagCatalog $tagCatalog,
+		private readonly ?IEntityActivityService $activity,
+		private readonly ?IEntityFileService $files,
+		private readonly ?IAuthorizationService $authorization,
 		private readonly ITranslation $translation,
-		private readonly IEntityUserDataService $userData,
-		private readonly IUsermanager $users,
+		private readonly ?IEntityUserDataService $userData,
+		private readonly ?IUsermanager $users,
 		?string $id = null
 	) {
 		parent::__construct($id);
@@ -79,7 +79,21 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 		return $this->translation->translate('AgentResourceTypes', self::getName(), 'description');
 	}
 
+	private function isAvailable(): bool {
+		return $this->entries !== null &&
+			$this->structure !== null &&
+			$this->typeCatalog !== null &&
+			$this->tags !== null &&
+			$this->tagCatalog !== null &&
+			$this->activity !== null &&
+			$this->files !== null &&
+			$this->authorization !== null &&
+			$this->userData !== null &&
+			$this->users !== null;
+	}
+
 	public function getToolDefinitions(): array {
+		if (!$this->isAvailable()) return [];
 		$string = ['type' => 'string', 'minLength' => 1, 'maxLength' => 512];
 		$id = ['type' => 'integer', 'minimum' => 1];
 		$uuid = ['type' => 'string', 'pattern' => '^[0-9A-Fa-f]{32}$'];
@@ -619,6 +633,7 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 	}
 
 	public function callTool(string $name, array $arguments, IAgentContext $context): array {
+		if (!$this->isAvailable()) return $this->error('read_failed', 'Native XRM read failed. No successful result is available.');
 		foreach ($this->getToolDefinitions() as $definition) {
 			if ($definition['function']['name'] === $name) {
 				if (!(new JsonSchemaValidator())->validate(
@@ -789,7 +804,7 @@ final class XrmReadAgentTool extends AbstractAgentResource implements IAgentTool
 		if (isset($args['keys'])) $data = array_intersect_key($data, array_flip($args['keys']));
 		$this->requireRead($id);
 		if ((int)($this->users->getUser()?->id ?? 0) !== $actor) throw new \DomainException('Not readable.');
-		return ['entry_id' => $id, 'user_data' => EntryReadFields::redactJson((object)$data)];
+		return ['entry_id' => $id, 'user_data' => EntityFieldPolicy::redactJson((object)$data)];
 	}
 
 	private function readFile(array $args): array {

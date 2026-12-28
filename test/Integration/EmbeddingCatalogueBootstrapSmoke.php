@@ -15,6 +15,7 @@
  * https://github.com/ddbase3/MissionBayXrm
  **********************************************************************/
 
+use Base3\Core\CorePlugin;
 use Base3\Core\ModuleRegistry;
 use Base3\Core\PluginClassMap;
 use Base3\Core\ServiceLocator;
@@ -56,11 +57,17 @@ use Base3\MissionBayXrm\Test\Integration\EmbeddingRefreshTestState;
 $root = dirname(__DIR__, 4);
 $tmp = sys_get_temp_dir() . '/base3-embedding-catalogue-' . bin2hex(random_bytes(8));
 if (!mkdir($tmp, 0700)) throw new RuntimeException('Cannot create isolated test directory.');
+$completed = false;
 register_shutdown_function(
-	static function() use ($tmp): void {
-	foreach (glob($tmp . '/*') as $file) unlink($file);
-	rmdir($tmp);
-}
+	static function() use ($tmp, &$completed): void {
+		foreach (glob($tmp . '/*') as $file) unlink($file);
+		rmdir($tmp);
+		// ClassMap can exit during instantiation without a nonzero exit code.
+		if (!$completed) {
+			fwrite(STDERR, "Embedding catalogue bootstrap did not complete.\n");
+			exit(1);
+		}
+	}
 );
 define('DIR_PLUGIN', $root . '/plugin/');
 define('DIR_TMP', $tmp . '/');
@@ -128,6 +135,7 @@ $settings = new ConversationSettingsStoreDouble(
 	]
 );
 $container->set(ISettingsStore::class, $settings, IContainer::SHARED);
+(new CorePlugin($container))->init();
 (new MissionBayPlugin($container))->init();
 (new MemoraPlugin($container))->init();
 (new MissionBayXrmPlugin($container))->init();
@@ -283,4 +291,5 @@ check(
 	)['enabled'] === false,
 	'Bootstrap must not enable an orchestrator.'
 );
+$completed = true;
 echo 'Embedding catalogue bootstrap checks passed: ' . $checks . PHP_EOL;

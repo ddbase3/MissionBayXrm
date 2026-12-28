@@ -24,7 +24,7 @@ use Base3\AssistantFoundation\Dto\AgentMutationCommitDecision;
 use Base3\AssistantFoundation\Dto\AgentMutationCommitSnapshot;
 use Base3\CoreFoundation\Api\IOutputSchemaProvider;
 use Base3\CoreFoundation\Translation\Api\ITranslation;
-use Base3\Memora\Api\IMemoraStructureAdministrationService;
+use Base3\ResourceFoundation\Api\IEntityStructureAdministrationService;
 use Base3\MissionBay\Api\IAgentMutationGuardedTool;
 use Base3\MissionBay\Api\IAgentTool;
 use Base3\MissionBay\Audit\AgentToolAuditContext;
@@ -39,7 +39,7 @@ final class XrmStructureAgentTool extends AbstractAgentResource implements IAgen
 	private ?array $validated = null;
 
 	public function __construct(
-		private readonly IMemoraStructureAdministrationService $structure,
+		private readonly ?IEntityStructureAdministrationService $structure,
 		private readonly ITranslation $translation,
 		?string $id = null
 	) {
@@ -287,10 +287,15 @@ final class XrmStructureAgentTool extends AbstractAgentResource implements IAgen
 		] + $operations;
 	}
 
+	private function isAvailable(): bool {
+		return $this->structure !== null;
+	}
+
 	public function getToolDefinitions(): array {
+		if (!$this->isAvailable()) return [];
 		$out = [];
 		foreach ($this->operations() as $name => [$description, $parameters]) {
-			$write = in_array(substr($name, 4), IMemoraStructureAdministrationService::MUTATIONS, true);
+			$write = in_array(substr($name, 4), IEntityStructureAdministrationService::MUTATIONS, true);
 			$destructive = $write && (str_ends_with(
 				$name,
 				'_delete'
@@ -467,7 +472,7 @@ final class XrmStructureAgentTool extends AbstractAgentResource implements IAgen
 					'operation' => [
 						'enum' => array_map(
 							static fn(string $op): string => 'xrm_' . $op,
-							IMemoraStructureAdministrationService::MUTATIONS
+							IEntityStructureAdministrationService::MUTATIONS
 						)
 					]
 				] + $identity + [
@@ -478,7 +483,7 @@ final class XrmStructureAgentTool extends AbstractAgentResource implements IAgen
 				]
 			)
 		];
-		foreach (IMemoraStructureAdministrationService::MUTATIONS as $operation) {
+		foreach (IEntityStructureAdministrationService::MUTATIONS as $operation) {
 			$name = 'xrm_' . $operation;
 			$outcome = str_ends_with(
 				$operation,
@@ -502,6 +507,7 @@ final class XrmStructureAgentTool extends AbstractAgentResource implements IAgen
 	}
 
 	private function requireArguments(string $name, array $arguments): void {
+		if (!$this->isAvailable()) throw new \DomainException($this->text('denied'));
 		$operation = $this->operations()[$name] ?? null;
 		if ($operation === null || !(new JsonSchemaValidator())->validate(
 			$arguments,
@@ -514,7 +520,7 @@ final class XrmStructureAgentTool extends AbstractAgentResource implements IAgen
 		$operation = substr($name, 4);
 		if (!in_array(
 			$operation,
-			IMemoraStructureAdministrationService::MUTATIONS,
+			IEntityStructureAdministrationService::MUTATIONS,
 			true
 		)) throw new \InvalidArgumentException($this->text('invalid_arguments'));
 		return $this->structure->prepareStructureMutation($operation, $arguments);
@@ -556,6 +562,7 @@ final class XrmStructureAgentTool extends AbstractAgentResource implements IAgen
 		AgentMutationCommitSnapshot $snapshot,
 		IAgentContext $context
 	): AgentActionReview {
+		if (!$this->isAvailable()) throw new \DomainException($this->text('denied'));
 		$review = $snapshot->getMetadata()['review'] ?? null;
 		if ($snapshot->getActionId() !== $action->getId() || !is_array($review) || ($review['operation'] ?? null) !== $action->getName()) throw new \InvalidArgumentException($this->text('conflict'));
 		$impact = [];
@@ -615,7 +622,7 @@ final class XrmStructureAgentTool extends AbstractAgentResource implements IAgen
 
 	public function callTool(string $name, array $arguments, IAgentContext $context): array {
 		$this->requireArguments($name, $arguments);
-		if (!in_array(substr($name, 4), IMemoraStructureAdministrationService::MUTATIONS, true)) {
+		if (!in_array(substr($name, 4), IEntityStructureAdministrationService::MUTATIONS, true)) {
 			try {
 				return match ($name) {
 					'xrm_structure_help' => $this->help($arguments),

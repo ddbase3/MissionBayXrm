@@ -95,3 +95,13 @@ It uses fictional history, comment counts, names and grant changes to
 verify the native read boundary and summary query semantics. No real
 account or content is accessed, no production data, service, tool,
 recipient, retention or deletion policy is changed.
+
+## Backend-independent consumer
+
+No transfer, additional data store, additional indexing, or credential
+issuance is added. Native XRM remains the source of truth for entry data,
+permissions and vectors. A consumer lacking the actor-scoped capability
+receives no personal tool operations. An existing publication credential
+does not authorize an arbitrary user identity, and internal inventory and
+ACL snapshots are not remotely exposed. The existing native retrieval
+authorization checks and guarded mutation transaction are preserved.

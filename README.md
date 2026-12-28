@@ -437,3 +437,25 @@ plus one count, permission denial/withdrawal, owner/visitor equivalence,
 failed queries, absent logs and changed counts after deletion. Existing
 native read and write behavior is retained. The test does not connect to
 production data or introduce an agent tool or new service.
+
+## Backend-independent composition
+
+MissionBayXrm depends on ResourceFoundation, not Memora. The read, guarded
+write and structure tools consume exactly the existing promoted capability
+contracts. Their names, input/output schemas, mutation approval, transaction
+and authorization paths stay unchanged. Fixed presets retain their identity
+and settings; tools expose no callable operations if required capabilities
+are not bound. Missing local inventory cannot be mistaken for an empty
+inventory or authorize a sweep. Retrieval requires the actual native reader
+identity and per-entry authorization, including for administrators.
+
+XRM installs Memora and binds the shared capabilities through its existing
+composition. A remote consumer such as Contourz must not install Memora or
+run a second XRM inventory. The publication proxy is not a personal
+actor-scoped data service. This refactoring does not turn its existing
+technical credential into user authority, expose inventory or issue user
+tokens. A remote actor-authenticated service binding is required before
+personal XRM tool calls can be enabled on that consumer. Guarded callback
+transactions remain at the native backend; they cannot be executed remotely
+by serializing a callback. Existing external MCP/KeyHarbor integrations are
+not modified.
